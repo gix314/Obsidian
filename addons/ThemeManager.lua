@@ -1,47 +1,81 @@
-local cloneref = (cloneref or clonereference or function(instance: any)
-    return instance
+local cloneref = (cloneref or clonereference or function(i)
+    return i
 end)
-local clonefunction = (clonefunction or copyfunction or function(func) 
-    return func 
+local clonefunction = (clonefunction or copyfunction or function(func)
+    return func
 end)
 
-local HttpService: HttpService = cloneref(game:GetService("HttpService"))
-
---// Fix is_____ functions for shitsploits, those functions should never error, only return a boolean. (why is this still a problem in the big 2026)
+local HttpService = cloneref(game:GetService("HttpService"))
 local isfolder, isfile, listfiles = isfolder, isfile, listfiles
-local isfolder_copy, isfile_copy, listfiles_copy = clonefunction(isfolder), clonefunction(isfile), clonefunction(listfiles)
-local isfolder_success, isfolder_error = pcall(function() return isfolder_copy("test" .. tostring(math.random(1000000, 9999999))) end)
+local makefolder, writefile, readfile, delfile = makefolder, writefile, readfile, delfile
 
-if isfolder_success == false or typeof(isfolder_error) ~= "boolean" then
-    isfolder = function(folder)
-        local success, data = pcall(isfolder_copy, folder)
-        return (if success then data else false)
+if typeof(clonefunction) == "function" then
+    if typeof(isfolder) == "function" then
+        local isfolder_copy = clonefunction(isfolder)
+        local ok, res = pcall(function()
+            return isfolder_copy("test" .. tostring(math.random(1000000, 9999999)))
+        end)
+        if not ok or typeof(res) ~= "boolean" then
+            isfolder = function(folder)
+                local s, d = pcall(isfolder_copy, folder)
+                return if s then d else false
+            end
+        end
     end
 
-    isfile = function(file)
-        local success, data = pcall(isfile_copy, file)
-        return (if success then data else false)
+    if typeof(isfile) == "function" then
+        local isfile_copy = clonefunction(isfile)
+        local ok, res = pcall(function()
+            return isfile_copy("test" .. tostring(math.random(1000000, 9999999)))
+        end)
+        if not ok or typeof(res) ~= "boolean" then
+            isfile = function(file)
+                local s, d = pcall(isfile_copy, file)
+                return if s then d else false
+            end
+        end
     end
 
-    listfiles = function(folder)
-        local success, data = pcall(listfiles_copy, folder)
-        return (if success then data else {})
+    if typeof(listfiles) == "function" then
+        local listfiles_copy = clonefunction(listfiles)
+        local ok, res = pcall(function()
+            return listfiles_copy("test" .. tostring(math.random(1000000, 9999999)))
+        end)
+        if not ok or typeof(res) ~= "table" then
+            listfiles = function(folder)
+                local s, d = pcall(listfiles_copy, folder)
+                return if s and typeof(d) == "table" then d else {}
+            end
+        end
     end
 end
 
---// WCAG21 constants (https://www.w3.org/TR/WCAG21/#dfn-relative-luminance)
-local ContrastWarnThreshold = 4.5 --// Accessibility: minimum WCAG AA contrast ratio for normal text
-local SrgbLinearThreshold = 0.03928 --// sRGB channel value below which the linear conversion is a simple divide
-local SrgbLinearDivisor = 12.92 --// Divisor used for channel values below SrgbLinearThreshold
-local SrgbGammaOffset = 0.055 --// Offset applied before the gamma expansion power curve
-local SrgbGammaScale = 1.055 --// Scale applied before the gamma expansion power curve
-local SrgbGammaExponent = 2.4 --// Exponent for the gamma expansion power curve
+local function CanWriteFiles(): boolean
+    return typeof(isfolder) == "function"
+        and typeof(isfile) == "function"
+        and typeof(makefolder) == "function"
+        and typeof(writefile) == "function"
+end
+
+local function CanReadFiles(): boolean
+    return typeof(isfile) == "function" and typeof(readfile) == "function"
+end
+
+local function GetClipboardFunc()
+    return setclipboard or toclipboard or set_clipboard or (Clipboard and Clipboard.set)
+end
+
+local ContrastWarnThreshold = 4.5
+local SrgbLinearThreshold = 0.03928
+local SrgbLinearDivisor = 12.92
+local SrgbGammaOffset = 0.055
+local SrgbGammaScale = 1.055
+local SrgbGammaExponent = 2.4
 local LuminanceRedWeight,
       LuminanceGreenWeight,
-      LuminanceBlueWeight = 0.2126, 0.7152, 0.0722 --// R, G, B channel weights in the relative luminance formula
-local ContrastRatioOffset = 0.05 --// Offset added to both luminances when computing a contrast ratio
+      LuminanceBlueWeight = 0.2126, 0.7152, 0.0722
+local ContrastRatioOffset = 0.05
 
---// Theme Manager
 local SchemeIndexes = { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor" }
 
 local ThemeManager = {
@@ -52,7 +86,6 @@ local ThemeManager = {
     AppliedToTab = false,
     DefaultThemeName = nil,
 
-    --// Accessibility: contrast warning state
     ContrastLabel = nil,
     ContrastWasPoor = false,
 
@@ -128,7 +161,39 @@ local ThemeManager = {
         ["Material"] = {
             18,
             { FontColor = "eeffff", MainColor = "212121", AccentColor = "82aaff", BackgroundColor = "151515", OutlineColor = "424242", BackgroundImage = "" },
-        }
+        },
+        ["Rose Pine"] = {
+            19,
+            { FontColor = "e0def4", MainColor = "1f1d2e", AccentColor = "eb6f92", BackgroundColor = "191724", OutlineColor = "26233a", BackgroundImage = "" },
+        },
+        ["Emerald"] = {
+            20,
+            { FontColor = "e8f5e9", MainColor = "1b2921", AccentColor = "10b981", BackgroundColor = "111c16", OutlineColor = "284033", BackgroundImage = "" },
+        },
+        ["Crimson"] = {
+            21,
+            { FontColor = "fde8e8", MainColor = "2b1818", AccentColor = "ef4444", BackgroundColor = "1a0d0d", OutlineColor = "4a2626", BackgroundImage = "" },
+        },
+        ["Amber Gold"] = {
+            22,
+            { FontColor = "fef3c7", MainColor = "2c2317", AccentColor = "f59e0b", BackgroundColor = "1c160e", OutlineColor = "4d3c24", BackgroundImage = "" },
+        },
+        ["Abyss"] = {
+            23,
+            { FontColor = "d1d5db", MainColor = "161b22", AccentColor = "58a6ff", BackgroundColor = "0d1117", OutlineColor = "30363d", BackgroundImage = "" },
+        },
+        ["Christmas"] = {
+            24,
+            { FontColor = "f4f7f2", MainColor = "16261e", AccentColor = "d9383a", BackgroundColor = "0d1712", OutlineColor = "2a4536", BackgroundImage = "" },
+        },
+        ["Lunar New Year"] = {
+            25,
+            { FontColor = "fff5dc", MainColor = "281215", AccentColor = "f5b82e", BackgroundColor = "190b0d", OutlineColor = "4d2328", BackgroundImage = "" },
+        },
+        ["Spring Blossom"] = {
+            26,
+            { FontColor = "faf3f7", MainColor = "221b26", AccentColor = "f48fb1", BackgroundColor = "161218", OutlineColor = "3d3145", BackgroundImage = "" },
+        },
     }
 }
 
@@ -141,16 +206,49 @@ local function Trim(Text: string)
     return Text:match("^%s*(.-)%s*$")
 end
 
-local function IsStringEmpty(String: string): boolean
+local function IsStringEmpty(String: any): boolean
     return if typeof(String) == "string" then Trim(String) == "" else true
 end
 
 local function IsValidFolderPath(Name: string): boolean
     return typeof(Name) == "string" and (
-        Trim(Name) ~= "" and 
-        not Name:match("^%s*$") and 
+        Trim(Name) ~= "" and
+        not Name:match("^%s*$") and
         not Name:find('[<>:"|%?%*%z]')
     )
+end
+
+local function ResolveThemeFont(FontValue: any): (Font?, string?)
+    local Library = ThemeManager.Library
+    if typeof(FontValue) == "EnumItem" then
+        local Ok, Loaded = pcall(Font.fromEnum, FontValue :: any)
+        if Ok and Loaded then
+            return Loaded, FontValue.Name
+        end
+    elseif typeof(FontValue) == "string" then
+        if Library and Library.Fonts and Library.Fonts[FontValue] then
+            return Library.Fonts[FontValue], FontValue
+        end
+
+        local OkEnum, EnumItem = pcall(function()
+            return Enum.Font[FontValue]
+        end)
+        if OkEnum and EnumItem then
+            local OkFont, Loaded = pcall(Font.fromEnum, EnumItem)
+            if OkFont and Loaded then
+                return Loaded, FontValue
+            end
+        end
+
+        local OkName, NamedFont = pcall(Font.fromName, FontValue)
+        if OkName and NamedFont then
+            return NamedFont, FontValue
+        end
+    elseif typeof(FontValue) == "Font" then
+        return FontValue, nil
+    end
+
+    return nil, nil
 end
 
 --// Contrast helpers \\--
@@ -180,12 +278,64 @@ local function GetContrastRatio(ColorA: Color3, ColorB: Color3): number
     return (Lighter + ContrastRatioOffset) / (Darker + ContrastRatioOffset)
 end
 
+function ThemeManager:GetContrastReport(): { Passes: boolean, Ratio: number, PairName: string }
+    local Library = ThemeManager.Library
+    local Options = Library and Library.Options
+    local Scheme = Library and Library.Scheme
+
+    local FontColor = (Options and Options.FontColor and Options.FontColor.Value) or (Scheme and Scheme.FontColor) or Color3.new(1, 1, 1)
+    local MainColor = (Options and Options.MainColor and Options.MainColor.Value) or (Scheme and Scheme.MainColor) or Color3.fromRGB(25, 25, 25)
+    local BgColor = (Options and Options.BackgroundColor and Options.BackgroundColor.Value) or (Scheme and Scheme.BackgroundColor) or Color3.fromRGB(15, 15, 15)
+
+    local MainRatio = GetContrastRatio(FontColor, MainColor)
+    local BgRatio = GetContrastRatio(FontColor, BgColor)
+
+    local WorstRatio, PairName
+    if MainRatio <= BgRatio then
+        WorstRatio = MainRatio
+        PairName = "FontColor / MainColor"
+    else
+        WorstRatio = BgRatio
+        PairName = "FontColor / BackgroundColor"
+    end
+
+    return {
+        Passes = WorstRatio >= ContrastWarnThreshold,
+        Ratio = WorstRatio,
+        PairName = PairName,
+    }
+end
+
+function ThemeManager:UpdateContrastWarning()
+    local Label = ThemeManager.ContrastLabel
+    local Library = ThemeManager.Library
+    if not (Label and Library) then
+        return
+    end
+
+    local Report = ThemeManager:GetContrastReport()
+    ThemeManager.ContrastWasPoor = not Report.Passes
+
+    if Report.Passes then
+        Label:SetText(string.format("Contrast check: %.1f:1 (Good)", Report.Ratio))
+    else
+        Label:SetText(string.format("Contrast warning: %.1f:1 (%s < %.1f:1)", Report.Ratio, Report.PairName, ContrastWarnThreshold))
+    end
+
+    if Label.TextLabel then
+        local ColorKey = Report.Passes and "FontColor" or "RedColor"
+        if Library.Registry[Label.TextLabel] then
+            Library.Registry[Label.TextLabel].TextColor3 = ColorKey
+        end
+        Label.TextLabel.TextColor3 = Library.Scheme[ColorKey]
+    end
+end
+
 local function IsValidThemeData(Data: any): boolean
     if typeof(Data) ~= "table" then
         return false
     end
 
-    --// Require the color scheme to be present; font/background image are optional and fall back to current values
     for _, SchemeIndex in SchemeIndexes do
         if typeof(Data[SchemeIndex]) ~= "string" then
             return false
@@ -196,16 +346,16 @@ local function IsValidThemeData(Data: any): boolean
 end
 
 --// Folder helper \\--
-local function SplitPath(Path: string): {string}
-	local Result = {}
-	local Current = ""
+local function SplitPath(Path: string): { string }
+    local Result = {}
+    local Current = ""
 
-	for Part in string.gmatch(Path, "[^/]+") do
-		Current = if Current == "" then Part else (Current .. "/" .. Part)
-		table.insert(Result, Current)
-	end
+    for Part in string.gmatch(Path, "[^/]+") do
+        Current = if Current == "" then Part else (Current .. "/" .. Part)
+        table.insert(Result, Current)
+    end
 
-	return Result
+    return Result
 end
 
 local function GetFolderPath(): false | string
@@ -218,15 +368,18 @@ end
 
 local GetCurrentThemesPath = GetFolderPath
 
---// Files helper \\--
 local function GetThemePath(ThemeName: string): false | string
     local CurrentThemesPath = GetCurrentThemesPath()
     return if CurrentThemesPath == false then false else string.format("%s/%s.json", CurrentThemesPath, ThemeName)
 end
 
-local function DoesThemeExist(ThemeName: string, IncludeBuiltIn: boolean): boolean
-    if ThemeManager.BuiltInThemes[ThemeName] then
+local function DoesThemeExist(ThemeName: string): boolean
+    if ThemeName == "Default" or ThemeManager.BuiltInThemes[ThemeName] then
         return true
+    end
+
+    if typeof(isfile) ~= "function" then
+        return false
     end
 
     local ThemePath = GetThemePath(ThemeName)
@@ -239,27 +392,28 @@ local function GetDefaultThemePath(): false | string
 end
 
 --// Folders \\--
-function ThemeManager:GetPaths(): {string}
+function ThemeManager:GetPaths(): { string }
     local FolderPath = GetFolderPath()
     return if FolderPath == false then {} else SplitPath(FolderPath)
 end
 
 function ThemeManager:BuildFolderTree(SkipWhenCreated: boolean?)
+    if typeof(isfolder) ~= "function" or typeof(makefolder) ~= "function" then
+        return false
+    end
+
     local Paths = ThemeManager:GetPaths()
     if #Paths == 0 then
         return false
     end
 
-    if SkipWhenCreated == true then
-        if isfolder(Paths[1]) then
-            return true
-        end
+    if SkipWhenCreated == true and isfolder(Paths[1]) then
+        return true
     end
 
     for _, Path in Paths do
         if isfolder(Path) then continue end
-        
-        makefolder(Path)
+        pcall(makefolder, Path)
     end
 
     return true
@@ -278,20 +432,26 @@ end
 
 --// Theme Management \\--
 function ThemeManager:ReloadCustomThemes()
+    if typeof(listfiles) ~= "function" then
+        return {}
+    end
+
     local SettingsPath = GetCurrentThemesPath()
     if SettingsPath == false then
         return {}
     end
 
-    pcall(makefolder, SettingsPath)
     local SuccessList, Files = pcall(listfiles, SettingsPath)
     if not (SuccessList and typeof(Files) == "table") then
-        ThemeManager.Library:Notify(string.format("Failed to load theme list: %s", tostring(Files)))
+        if ThemeManager.Library and ThemeManager.Library.Notify then
+            ThemeManager.Library:Notify(string.format("Failed to load theme list: %s", tostring(Files)))
+        end
         return {}
     end
 
     local FileNames = {}
     for _, FilePath in Files do
+        if not FilePath:lower():match("%.json$") then continue end
         local RawFileName = FilePath:match("(.+)%..+$")
         if not RawFileName then continue end
 
@@ -302,11 +462,12 @@ function ThemeManager:ReloadCustomThemes()
         table.insert(FileNames, FileName)
     end
 
+    table.sort(FileNames)
     return FileNames
 end
 
 function ThemeManager:GetCustomTheme(ThemeName: string): any
-    if IsStringEmpty(ThemeName) then
+    if not CanReadFiles() or IsStringEmpty(ThemeName) then
         return nil
     end
 
@@ -328,26 +489,43 @@ function ThemeManager:GetCustomTheme(ThemeName: string): any
     return Decoded
 end
 
-local function BuildCurrentThemeData(): {[string]: any}
+local function BuildCurrentThemeData(): { [string]: any }
     local Library = ThemeManager.Library
     local ThemeData = {
-        FontFace = Library.Options.FontFace.Value,
-        BackgroundImage = Library.Options.BackgroundImage.Value
+        FontFace = Library.Options.FontFace and Library.Options.FontFace.Value or "Code",
+        BackgroundImage = Library.Options.BackgroundImage and Library.Options.BackgroundImage.Value or "",
     }
 
     for _, SchemeIndex in SchemeIndexes do
-        ThemeData[SchemeIndex] = Library.Options[SchemeIndex].Value:ToHex()
+        if Library.Options[SchemeIndex] then
+            ThemeData[SchemeIndex] = Library.Options[SchemeIndex].Value:ToHex()
+        end
     end
 
     return ThemeData
 end
 
+function ThemeManager:SaveJSON(): (string, boolean, string?)
+    local ThemeData = BuildCurrentThemeData()
+
+    local SuccessEncode, EncodedData = pcall(HttpService.JSONEncode, HttpService, ThemeData)
+    if not SuccessEncode then
+        return "", false, "Failed to encode data"
+    end
+
+    return EncodedData, true
+end
+
 function ThemeManager:SaveCustomTheme(ThemeName: string): any
+    if not CanWriteFiles() then
+        return false, "Executor missing file write functions"
+    end
+
     if IsStringEmpty(ThemeName) then
         return false, "Invalid theme name provided"
     end
 
-    if string.lower(ThemeName) == "default" then
+    if string.lower(Trim(ThemeName)) == "default" then
         return false, "Invalid theme name provided"
     end
 
@@ -358,7 +536,6 @@ function ThemeManager:SaveCustomTheme(ThemeName: string): any
 
     ThemeManager:CheckFolderTree()
 
-    --// Custom theme files use the same flat shape as an exported theme JSON, so reuse the encoder
     local EncodedData, SuccessEncode, EncodeErrorMessage = ThemeManager:SaveJSON()
     if not SuccessEncode then
         return false, EncodeErrorMessage
@@ -372,7 +549,11 @@ function ThemeManager:SaveCustomTheme(ThemeName: string): any
     return true
 end
 
-function ThemeManager:Delete(ThemeName: string): (boolean | string?)
+function ThemeManager:Delete(ThemeName: string): (boolean, string?)
+    if typeof(delfile) ~= "function" or typeof(isfile) ~= "function" then
+        return false, "Executor missing file delete functions"
+    end
+
     if IsStringEmpty(ThemeName) then
         return false, "No theme is selected"
     end
@@ -399,8 +580,8 @@ function ThemeManager:GetDefaultTheme(): (string, boolean, string?)
     ThemeManager:CheckFolderTree()
 
     local DefaultThemePath = GetDefaultThemePath()
-    if DefaultThemePath == false then
-        return "none", false, "Invalid path provided"
+    if DefaultThemePath == false or not CanReadFiles() then
+        return "none", false, "Invalid path or missing file functions"
     end
 
     if not isfile(DefaultThemePath) then
@@ -409,10 +590,11 @@ function ThemeManager:GetDefaultTheme(): (string, boolean, string?)
 
     local SuccessRead, DefaultThemeName = pcall(readfile, DefaultThemePath)
     if not (SuccessRead and typeof(DefaultThemeName) == "string") then
-        return "none", false, DefaultThemeName
+        return "none", false, tostring(DefaultThemeName)
     end
 
-    local ConfigExists = DoesThemeExist(DefaultThemeName, true)
+    DefaultThemeName = Trim(DefaultThemeName)
+    local ConfigExists = DoesThemeExist(DefaultThemeName)
     if not ConfigExists then
         return "none", false, "Theme file not found"
     end
@@ -428,21 +610,40 @@ function ThemeManager:SetDefaultTheme(Theme: any)
     local Library = ThemeManager.Library
     local DefaultThemeData = ThemeManager.BuiltInThemes["Default"][2]
 
+    if Theme == nil or Theme == "Default" or Theme == ThemeManager.BuiltInThemes["Default"] then
+        Theme = DefaultThemeData
+    elseif typeof(Theme) == "string" then
+        local found = ThemeManager.BuiltInThemes[Theme]
+        Theme = found and found[2] or DefaultThemeData
+    elseif typeof(Theme) == "table" then
+        if Theme[2] and typeof(Theme[2]) == "table" then
+            Theme = Theme[2]
+        end
+    else
+        Theme = DefaultThemeData
+    end
+
     local LibraryScheme = {}
     local FinalTheme = {}
 
     for _, SchemeIndex in SchemeIndexes do
         local IndexData = Theme[SchemeIndex]
         local IndexType = typeof(IndexData)
-        
+
         if IndexType == "Color3" then
             LibraryScheme[SchemeIndex] = IndexData
             FinalTheme[SchemeIndex] = string.format("#%s", IndexData:ToHex())
 
         elseif IndexType == "string" then
-            LibraryScheme[SchemeIndex] = Color3.fromHex(IndexData)
-            FinalTheme[SchemeIndex] = if IndexData:sub(1, 1) == "#" then IndexData else string.format("#%s", IndexData)
-        
+            local Ok, Color = pcall(Color3.fromHex, IndexData)
+            if Ok and typeof(Color) == "Color3" then
+                LibraryScheme[SchemeIndex] = Color
+                FinalTheme[SchemeIndex] = if IndexData:sub(1, 1) == "#" then IndexData else string.format("#%s", IndexData)
+            else
+                local Value = DefaultThemeData[SchemeIndex]
+                LibraryScheme[SchemeIndex] = Color3.fromHex(Value)
+                FinalTheme[SchemeIndex] = Value
+            end
         else
             local Value = DefaultThemeData[SchemeIndex]
             LibraryScheme[SchemeIndex] = Color3.fromHex(Value)
@@ -450,29 +651,22 @@ function ThemeManager:SetDefaultTheme(Theme: any)
         end
     end
 
-    --// Font
-    local FontFace = Theme["FontFace"]
-    local FontFaceType = typeof(FontFace)
-    
-    if FontFaceType == "EnumItem" then
-        LibraryScheme.Font = Font.fromEnum(FontFace)
-        FinalTheme.FontFace = FontFace.Name
-
-    elseif FontFaceType == "string" then
-        LibraryScheme.Font = Font.fromEnum(Enum.Font[FontFace] :: Enum.Font)
-        FinalTheme.FontFace = FontFace
-    
+    local ResolvedFont, FontName = ResolveThemeFont(Theme["FontFace"])
+    if ResolvedFont then
+        LibraryScheme.Font = ResolvedFont
+        FinalTheme.FontFace = FontName or "Code"
     else
         LibraryScheme.Font = Font.fromEnum(Enum.Font.Code)
         FinalTheme.FontFace = "Code"
     end
 
-    --// Default Scheme Colors
+    LibraryScheme.BackgroundImage = typeof(Theme["BackgroundImage"]) == "string" and Theme["BackgroundImage"] or (Library.Scheme.BackgroundImage or "")
+    FinalTheme.BackgroundImage = LibraryScheme.BackgroundImage
+
     for _, DefaultSchemeColor in { "RedColor", "DestructiveColor", "DarkColor", "WhiteColor" } do
         LibraryScheme[DefaultSchemeColor] = Library.Scheme[DefaultSchemeColor]
     end
 
-    --// Apply
     Library.Scheme = LibraryScheme
     ThemeManager.BuiltInThemes["Default"] = { 1, FinalTheme }
 
@@ -480,6 +674,10 @@ function ThemeManager:SetDefaultTheme(Theme: any)
 end
 
 function ThemeManager:SaveDefault(ThemeName: string): (boolean, string?)
+    if not CanWriteFiles() then
+        return false, "Executor missing file write functions"
+    end
+
     if IsStringEmpty(ThemeName) then
         return false, "No theme is selected"
     end
@@ -491,13 +689,13 @@ function ThemeManager:SaveDefault(ThemeName: string): (boolean, string?)
         return false, "Invalid path provided"
     end
 
-    if not DoesThemeExist(ThemeName, true) then
+    if not DoesThemeExist(ThemeName) then
         return false, "Theme does not exist"
     end
 
     local SuccessWrite, ErrorMessage = pcall(writefile, DefaultThemePath, ThemeName)
     if not SuccessWrite then
-        return false, ErrorMessage
+        return false, tostring(ErrorMessage)
     end
 
     ThemeManager.DefaultThemeName = ThemeName
@@ -506,17 +704,26 @@ end
 
 function ThemeManager:LoadDefault()
     local ThemeName, Success, FetchErrorMessage = ThemeManager:GetDefaultTheme()
-    if not Success or FetchErrorMessage then
-        if FetchErrorMessage ~= "Default theme is not set" then
-            ThemeManager.Library:Notify(string.format("Failed to apply default theme: %s", FetchErrorMessage))
-        end
 
-        return
+    if not Success then
+        if FetchErrorMessage == "Default theme is not set" or FetchErrorMessage == "Invalid path or missing file functions" then
+            ThemeName = "Default"
+        else
+            ThemeManager.Library:Notify(string.format("Failed to apply default theme: %s", FetchErrorMessage))
+            return
+        end
     end
 
     if not ThemeManager:GetCustomTheme(ThemeName) then
-        ThemeManager.Library.Options.ThemeManager_ThemeList:SetValue(ThemeName)
+        if ThemeManager.Library.Options.ThemeManager_ThemeList then
+            ThemeManager.Library.Options.ThemeManager_ThemeList:SetValue(ThemeName)
+        end
+        ThemeManager:ApplyTheme(ThemeName)
         return
+    end
+
+    if ThemeManager.Library.Options.ThemeManager_CustomThemeList then
+        ThemeManager.Library.Options.ThemeManager_CustomThemeList:SetValue(ThemeName)
     end
 
     local SuccessLoad, LoadErrorMessage = ThemeManager:ApplyTheme(ThemeName)
@@ -529,6 +736,10 @@ function ThemeManager:LoadDefault()
 end
 
 function ThemeManager:DeleteDefaultTheme(): (boolean, string?)
+    if typeof(delfile) ~= "function" or typeof(isfile) ~= "function" then
+        return false, "Executor missing file delete functions"
+    end
+
     ThemeManager:CheckFolderTree()
 
     local DefaultThemePath = GetDefaultThemePath()
@@ -542,92 +753,17 @@ function ThemeManager:DeleteDefaultTheme(): (boolean, string?)
 
     local SuccessDelete, ErrorMessage = pcall(delfile, DefaultThemePath)
     if not SuccessDelete then
-        return false, ErrorMessage
+        return false, tostring(ErrorMessage)
     end
 
     ThemeManager.DefaultThemeName = nil
     return true
 end
 
---// Accessibility: contrast checking \\--
-function ThemeManager:GetContrastReport(): { Ratio: number, PairName: string, Passes: boolean }
-    local Library = ThemeManager.Library
-    local FontColorOption = Library.Options.FontColor
-    local BackgroundColorOption = Library.Options.BackgroundColor
-    local MainColorOption = Library.Options.MainColor
-
-    if not (FontColorOption and BackgroundColorOption and MainColorOption) then
-        return { Ratio = math.huge, PairName = "", Passes = true }
-    end
-
-    local FontColor = FontColorOption.Value
-    local Surfaces = {
-        { Name = "font color vs. background color", Color = BackgroundColorOption.Value },
-        { Name = "font color vs. main color", Color = MainColorOption.Value },
-    }
-
-    local WorstRatio, WorstName = math.huge, ""
-    for _, Surface in Surfaces do
-        local Ratio = GetContrastRatio(FontColor, Surface.Color)
-        if Ratio < WorstRatio then
-            WorstRatio = Ratio
-            WorstName = Surface.Name
-        end
-    end
-
-    return {
-        Ratio = WorstRatio,
-        PairName = WorstName,
-        Passes = WorstRatio >= ContrastWarnThreshold,
-    }
-end
-
-function ThemeManager:UpdateContrastWarning()
-    local ContrastLabel = ThemeManager.ContrastLabel
-    if not ContrastLabel or ContrastLabel.Destroyed then
-        return
-    end
-
-    local Library = ThemeManager.Library
-    local Report = ThemeManager:GetContrastReport()
-    local TextLabel = ContrastLabel.TextLabel
-
-    if not Library.Registry[TextLabel] then
-        Library:AddToRegistry(TextLabel, {})
-    end
-
-    if Report.Passes then
-        ContrastLabel:SetText(string.format("Contrast check: good (%.1f:1)", Report.Ratio))
-
-        TextLabel.TextColor3 = Library.Scheme.FontColor
-        Library.Registry[TextLabel].TextColor3 = "FontColor"
-    else
-        ContrastLabel:SetText(string.format(
-            "Low contrast (%.1f:1) between %s. Aim for at least %.1f:1 so text stays readable.",
-            Report.Ratio, Report.PairName, ContrastWarnThreshold
-        ))
-
-        TextLabel.TextColor3 = Library.Scheme.RedColor
-        Library.Registry[TextLabel].TextColor3 = "RedColor"
-
-        if not ThemeManager.ContrastWasPoor then
-            Library:Notify({
-                Title = "Low contrast theme",
-                Description = string.format(
-                    "Your %s has a contrast ratio of %.1f:1, below the recommended %.1f:1. Text may be hard to read.",
-                    Report.PairName, Report.Ratio, ContrastWarnThreshold
-                ),
-                Time = 10,
-            })
-        end
-    end
-
-    ThemeManager.ContrastWasPoor = not Report.Passes
-end
-
 --// Apply Theme \\--
 function ThemeManager:ThemeUpdate()
     local Library = ThemeManager.Library
+    if not Library then return end
 
     for _, SchemeIndex in SchemeIndexes do
         local Element = Library.Options[SchemeIndex]
@@ -640,14 +776,15 @@ function ThemeManager:ThemeUpdate()
     ThemeManager:UpdateContrastWarning()
 end
 
---// Applies a flat theme data table (either a parsed theme file or an imported JSON blob) to the library.
---// Split out of ApplyTheme so imported JSON can go through the same path as themes loaded from disk.
 function ThemeManager:ApplyThemeData(ThemeData: any): (boolean, string?)
     if typeof(ThemeData) ~= "table" then
         return false, "Invalid theme data"
     end
 
     local Library = ThemeManager.Library
+    if not Library then
+        return false, "Library is not set"
+    end
 
     for Index, Value in ThemeData do
         if Index == "VideoLink" then
@@ -658,12 +795,14 @@ function ThemeManager:ApplyThemeData(ThemeData: any): (boolean, string?)
         local FinalValue = Value
 
         if Index == "FontFace" then
-            if typeof(Value) ~= "string" or not Enum.Font[Value] then continue end
-            ThemeManager.Library:SetFont(Enum.Font[Value])
+            local ResolvedFont, FontName = ResolveThemeFont(Value)
+            if not ResolvedFont then continue end
+            Library:SetFont(ResolvedFont)
+            FinalValue = FontName or Value
 
         elseif Index == "BackgroundImage" then
             if typeof(Value) ~= "string" then continue end
-            ThemeManager.Library:SetBackgroundImage(Value)
+            Library:SetBackgroundImage(Value)
 
         elseif table.find(SchemeIndexes, Index) then
             local SuccessColor, Color = pcall(Color3.fromHex, Value)
@@ -673,7 +812,7 @@ function ThemeManager:ApplyThemeData(ThemeData: any): (boolean, string?)
             Library.Scheme[Index] = FinalValue
 
         else
-            continue --// Unrecognized field, ignore it
+            continue
         end
 
         if Element then
@@ -692,25 +831,13 @@ function ThemeManager:ApplyTheme(ThemeName: string)
 
     local CustomThemeData = ThemeManager:GetCustomTheme(ThemeName)
     local Data = CustomThemeData or ThemeManager.BuiltInThemes[ThemeName]
-    
+
     if not Data then
         return false, "Theme not found"
     end
-    
+
     local ThemeData = CustomThemeData or Data[2]
     return ThemeManager:ApplyThemeData(ThemeData)
-end
-
---// JSON Import & Export \\--
-function ThemeManager:SaveJSON(): (string, boolean, string?)
-    local ThemeData = BuildCurrentThemeData()
-
-    local SuccessEncode, EncodedData = pcall(HttpService.JSONEncode, HttpService, ThemeData)
-    if not SuccessEncode then
-        return "", false, "Failed to encode data"
-    end
-
-    return EncodedData, true
 end
 
 function ThemeManager:LoadJSON(Content: string): (boolean, string?)
@@ -730,8 +857,8 @@ end
 local function ShowDialog(
     Condition: () -> boolean,
 
-    Index: string, 
-    Title: string, 
+    Index: string,
+    Title: string,
     Description: string,
 
     DestructiveText: string,
@@ -769,27 +896,31 @@ local function ShowDialog(
     })
 end
 
-function ThemeManager:CreateThemeManager(Themesbox: any)
+function ThemeManager:CreateThemeManager(Themesbox)
     assert(ThemeManager.Library, "Library is not set, call ThemeManager:SetLibrary(Library) first.")
 
     local BuiltInThemesNames = {}
-    for Name, _ThemeData in ThemeManager.BuiltInThemes do
+    for Name, _ in pairs(ThemeManager.BuiltInThemes) do
         table.insert(BuiltInThemesNames, Name)
     end
 
     local CustomThemeList, CustomThemeName, ThemeList, FontFace, BackgroundImage, DefaultThemeLabel, ThemeJSONInput
     local function RefreshList()
-        CustomThemeList:SetValues(ThemeManager:ReloadCustomThemes())
-        CustomThemeList:SetValue(nil)
+        if CustomThemeList then
+            CustomThemeList:SetValues(ThemeManager:ReloadCustomThemes())
+            CustomThemeList:SetValue(nil)
+        end
 
-        ThemeList:SetValues(BuiltInThemesNames)
+        if ThemeList then
+            ThemeList:SetValues(BuiltInThemesNames)
+        end
     end
 
     local function RefreshDefaultThemeLabel()
-        local DefaultThemeName, _Success, _ErrorMessage = ThemeManager:GetDefaultTheme()
+        local DefaultThemeName = ThemeManager:GetDefaultTheme()
 
         DefaultThemeLabel:SetText(string.format("Current default theme: %s", DefaultThemeName))
-        if CustomThemeList then RefreshList() end
+        RefreshList()
     end
 
     table.sort(BuiltInThemesNames, function(IndexA, IndexB)
@@ -810,47 +941,58 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
     local OutlineColor = CreateColorOption("Outline color", "OutlineColor")
     local FontColor = CreateColorOption("Font color", "FontColor")
 
-    --// Accessibility: live contrast readout for the colors above
     ThemeManager.ContrastLabel = Themesbox:AddLabel({
         Text = "Contrast check: n/a",
         DoesWrap = true,
     })
 
+    local AvailableFonts = if ThemeManager.Library.GetFontList then ThemeManager.Library:GetFontList() else {}
+    if #AvailableFonts == 0 then
+        for _, item in ipairs(Enum.Font:GetEnumItems()) do
+            if item.Name ~= "Unknown" and item.Name ~= "Legacy" then
+                table.insert(AvailableFonts, item.Name)
+            end
+        end
+        table.sort(AvailableFonts)
+    end
+
     Themesbox:AddDropdown("FontFace", {
         Text = "Font Face",
         Default = "Code",
-        
-        Values = { "BuilderSans", "Code", "Fantasy", "Gotham", "Jura", "Roboto", "RobotoMono", "SourceSans" },
+        Searchable = true,
+        MaxVisibleDropdownItems = 12,
+        Values = AvailableFonts,
         AllowNull = false,
-        Multi = false
+        Multi = false,
     })
-    
-    Themesbox:AddInput("BackgroundImage", { 
+
+    Themesbox:AddInput("BackgroundImage", {
         Text = "Background Image",
 
         Default = "",
         Finished = true,
         ClearTextOnFocus = false,
-        ClearTextOnBlur = false
+        ClearTextOnBlur = false,
     })
 
     Themesbox:AddDivider()
 
-    Themesbox:AddDropdown("ThemeManager_ThemeList", { 
-        Text = "Theme list", 
+    Themesbox:AddDropdown("ThemeManager_ThemeList", {
+        Text = "Theme list",
 
         Values = BuiltInThemesNames,
         AllowNull = true,
         Multi = false,
+        Searchable = true,
 
-        FormatDisplayValue = function(Value: any)
+        FormatDisplayValue = function(Value)
             if Value ~= "Default" and Value == ThemeManager.DefaultThemeName then
                 return string.format("%s (default)", Value)
             end
 
             return Value
         end,
-        FormatListValue = function(Value: any)
+        FormatListValue = function(Value)
             if Value ~= "Default" and Value == ThemeManager.DefaultThemeName then
                 return string.format("%s (default)", Value)
             end
@@ -859,9 +1001,18 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
         end
     })
 
-    Themesbox:AddButton("Set as default", function()
+    Themesbox:AddButton("Set default", function()
         local ThemeName = ThemeList.Value
-        ThemeManager:SaveDefault(ThemeName)
+        if IsStringEmpty(ThemeName) then
+            ThemeManager.Library:Notify("Please select a theme first.")
+            return
+        end
+
+        local Success, ErrorMessage = ThemeManager:SaveDefault(ThemeName)
+        if not Success then
+            ThemeManager.Library:Notify(string.format("Failed to set default theme: %s", tostring(ErrorMessage)))
+            return
+        end
 
         ThemeManager.Library:Notify(string.format("Successfully set default theme to %q", ThemeName))
         RefreshDefaultThemeLabel()
@@ -869,15 +1020,15 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
 
     Themesbox:AddDivider()
 
-    CustomThemeName = Themesbox:AddInput("ThemeManager_CustomThemeName", { 
-        Text = "Custom theme name" 
+    CustomThemeName = Themesbox:AddInput("ThemeManager_CustomThemeName", {
+        Text = "Custom theme name"
     })
 
     local function SaveThemeWithContrastCheck(Name: string, SuccessMessage: string, OnSaved: (() -> nil)?)
         local function DoSave()
             local Success, ErrorMessage = ThemeManager:SaveCustomTheme(Name)
             if not Success then
-                ThemeManager.Library:Notify(string.format("Failed to save theme %q: %s", Name, ErrorMessage))
+                ThemeManager.Library:Notify(string.format("Failed to save theme %q: %s", Name, tostring(ErrorMessage)))
                 return
             end
 
@@ -908,20 +1059,20 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
         )
     end
 
-    Themesbox:AddButton("Create theme", function()
+    Themesbox:AddButton("Create", function()
         local Name = CustomThemeName.Value
         if IsStringEmpty(Name) then
             ThemeManager.Library:Notify("Theme name cannot be empty.")
             return
         end
 
-        if string.lower(Name) == "default" then
+        if string.lower(Trim(Name)) == "default" then
             ThemeManager.Library:Notify("Invalid theme name provided.")
             return
         end
 
         ShowDialog(
-            function(): boolean
+            function()
                 return ThemeManager:GetCustomTheme(Name) ~= nil
             end,
 
@@ -938,21 +1089,22 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
 
     Themesbox:AddDivider()
 
-    CustomThemeList = Themesbox:AddDropdown("ThemeManager_CustomThemeList", { 
+    CustomThemeList = Themesbox:AddDropdown("ThemeManager_CustomThemeList", {
         Text = "Custom themes",
 
-        Values = ThemeManager:ReloadCustomThemes(), 
+        Values = ThemeManager:ReloadCustomThemes(),
         AllowNull = true,
         Multi = false,
+        Searchable = true,
 
-        FormatDisplayValue = function(Value: any)
+        FormatDisplayValue = function(Value)
             if Value == ThemeManager.DefaultThemeName then
                 return string.format("%s (default)", Value)
             end
 
             return Value
         end,
-        FormatListValue = function(Value: any)
+        FormatListValue = function(Value)
             if Value == ThemeManager.DefaultThemeName then
                 return string.format("%s (default)", Value)
             end
@@ -961,41 +1113,33 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
         end
     })
 
-    Themesbox:AddButton("Load theme", function()
+    local GBT1 = Themesbox:AddButton("Load", function()
         local Name = CustomThemeList.Value
         if IsStringEmpty(Name) then
             ThemeManager.Library:Notify("Please select a theme first.")
             return
         end
 
-        ThemeManager:ApplyTheme(Name)
+        local Success, ErrorMessage = ThemeManager:ApplyTheme(Name)
+        if not Success then
+            ThemeManager.Library:Notify(string.format("Failed to load theme: %s", tostring(ErrorMessage)))
+            return
+        end
+
         ThemeManager.Library:Notify(string.format("Successfully loaded theme %q", Name))
     end)
 
-    Themesbox:AddButton("Overwrite theme", function()
+    GBT1:AddButton("Overwrite", function()
         local Name = CustomThemeList.Value
         if IsStringEmpty(Name) then
             ThemeManager.Library:Notify("Please select a theme first.")
             return
         end
 
-        ShowDialog(
-            function(): boolean
-                return true
-            end,
-
-            "ThemeManager_OverwriteTheme",
-            "Overwrite theme",
-            string.format("Are you sure you want to overwrite %q with your current colors? This cannot be undone.", Name),
-
-            "Overwrite",
-            function()
-                SaveThemeWithContrastCheck(Name, "Successfully overwrote theme %q")
-            end
-        )
+        SaveThemeWithContrastCheck(Name, "Successfully overwrote theme %q")
     end)
 
-    Themesbox:AddButton("Delete theme", function()
+    local GBT2 = Themesbox:AddButton("Delete", function()
         local Name = CustomThemeList.Value
         if IsStringEmpty(Name) then
             ThemeManager.Library:Notify("Please select a theme first.")
@@ -1006,16 +1150,14 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
             function(): boolean
                 return true
             end,
-
             "ThemeManager_DeleteTheme",
-            "Delete theme",
+            "Delete custom theme",
             string.format("Are you sure you want to delete %q? This cannot be undone.", Name),
-            
             "Delete",
             function()
                 local Success, ErrorMessage = ThemeManager:Delete(Name)
                 if not Success then
-                    ThemeManager.Library:Notify(string.format("Failed to delete theme: %s", ErrorMessage))
+                    ThemeManager.Library:Notify(string.format("Failed to delete theme: %s", tostring(ErrorMessage)))
                     return
                 end
 
@@ -1025,35 +1167,40 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
         )
     end)
 
-    Themesbox:AddButton("Refresh list", RefreshList)
+    GBT2:AddButton("Refresh", RefreshList)
 
-    Themesbox:AddButton("Set as default", function()
+    local GBT3 = Themesbox:AddButton("Set default", function()
         local Name = CustomThemeList.Value
         if IsStringEmpty(Name) then
             ThemeManager.Library:Notify("Please select a theme first.")
             return
         end
 
-        ThemeManager:SaveDefault(Name)
+        local Success, ErrorMessage = ThemeManager:SaveDefault(Name)
+        if not Success then
+            ThemeManager.Library:Notify(string.format("Failed to set default theme: %s", tostring(ErrorMessage)))
+            return
+        end
+
         ThemeManager.Library:Notify(string.format("Successfully set default theme to %q", Name))
         RefreshDefaultThemeLabel()
     end)
 
-    Themesbox:AddButton("Reset default", function()
+    GBT3:AddButton("Reset default", function()
         ShowDialog(
-            function(): boolean
+            function()
                 return true
             end,
 
             "ThemeManager_ResetDefault",
             "Reset default theme",
             "Are you sure you want to clear the default theme? The library will revert to its built-in default on next load.",
-            
+
             "Reset",
             function()
                 local Success, ErrorMessage = ThemeManager:DeleteDefaultTheme()
                 if not Success then
-                    ThemeManager.Library:Notify(string.format("Failed to reset default theme: %s", ErrorMessage))
+                    ThemeManager.Library:Notify(string.format("Failed to reset default theme: %s", tostring(ErrorMessage)))
                     return
                 end
 
@@ -1063,19 +1210,18 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
         )
     end)
 
-    DefaultThemeLabel = Themesbox:AddLabel("Current default theme: ...", true);
+    DefaultThemeLabel = Themesbox:AddLabel("Current default theme: ...", true)
 
     Themesbox:AddDivider()
 
-    --// Import & Export
-    Themesbox:AddInput("ThemeManager_ThemeJSON", {
+    ThemeJSONInput = Themesbox:AddInput("ThemeManager_ThemeJSON", {
         Text = "Theme JSON"
     })
 
-    Themesbox:AddButton("Import theme", function()
+    local GBT4 = Themesbox:AddButton("Import theme", function()
         local ThemeJSON = ThemeJSONInput.Value
         if IsStringEmpty(ThemeJSON) then
-            ThemeManager.Library:Notify("Theme JSON cannot be empty")
+            ThemeManager.Library:Notify("Theme JSON cannot be empty.")
             return
         end
 
@@ -1092,16 +1238,16 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
             function()
                 local Success, ErrorMessage = ThemeManager:LoadJSON(ThemeJSON)
                 if not Success then
-                    ThemeManager.Library:Notify(string.format("Failed to import theme: %s", ErrorMessage))
+                    ThemeManager.Library:Notify(string.format("Failed to import theme: %s", tostring(ErrorMessage)))
                     return
                 end
 
-                ThemeManager.Library:Notify("Successfully imported theme")
+                ThemeManager.Library:Notify("Successfully imported theme.")
             end
         )
     end)
 
-    Themesbox:AddButton("Export current theme", function()
+    GBT4:AddButton("Export theme", function()
         local EncodedData, Success, ErrorMessage = ThemeManager:SaveJSON()
         if not Success then
             ThemeManager.Library:Notify(ErrorMessage)
@@ -1109,22 +1255,23 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
         end
 
         ThemeJSONInput:SetValue(EncodedData)
-        if setclipboard then
-            setclipboard(EncodedData)
-            ThemeManager.Library:Notify("Copied theme to your clipboard")
+        local setcb = GetClipboardFunc()
+        if setcb then
+            pcall(setcb, EncodedData)
+            ThemeManager.Library:Notify("Copied theme to your clipboard.")
+        else
+            ThemeManager.Library:Notify("Exported theme JSON to input box.")
         end
     end)
 
-    --// Set Variables
     CustomThemeList, CustomThemeName, ThemeList, FontFace, BackgroundImage, ThemeJSONInput =
         ThemeManager.Library.Options.ThemeManager_CustomThemeList,
         ThemeManager.Library.Options.ThemeManager_CustomThemeName,
         ThemeManager.Library.Options.ThemeManager_ThemeList,
         ThemeManager.Library.Options.FontFace,
         ThemeManager.Library.Options.BackgroundImage,
-        ThemeManager.Library.Options.ThemeManager_ThemeJSON;
+        ThemeManager.Library.Options.ThemeManager_ThemeJSON
 
-    --// Handlers
     ThemeList:OnChanged(function()
         ThemeManager:ApplyTheme(ThemeList.Value)
     end)
@@ -1138,10 +1285,9 @@ function ThemeManager:CreateThemeManager(Themesbox: any)
     AccentColor:OnChanged(UpdateTheme)
     OutlineColor:OnChanged(UpdateTheme)
     FontColor:OnChanged(UpdateTheme)
-    FontFace:OnChanged(function(Value) ThemeManager.Library:SetFont(Enum.Font[Value]) end)
+    FontFace:OnChanged(function(Value) ThemeManager.Library:SetFont(Value) end)
     BackgroundImage:OnChanged(function(Value) ThemeManager.Library:SetBackgroundImage(Value) end)
 
-    --// Load default
     ThemeManager:LoadDefault()
     ThemeManager:UpdateContrastWarning()
     ThemeManager.AppliedToTab = true
@@ -1167,5 +1313,6 @@ function ThemeManager:ApplyToGroupbox(Groupbox: any)
     return ThemeManager:CreateThemeManager(Groupbox)
 end
 
-getgenv().ObsidianThemeManager = ThemeManager
+local GlobalEnv = (typeof(getgenv) == "function" and getgenv()) or _G
+GlobalEnv.ObsidianThemeManager = ThemeManager
 return ThemeManager
