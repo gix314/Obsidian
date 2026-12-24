@@ -319,7 +319,7 @@ function ThemeManager:UpdateContrastWarning()
     if Report.Passes then
         Label:SetText(string.format("Contrast check: %.1f:1 (Good)", Report.Ratio))
     else
-        Label:SetText(string.format("Contrast warning: %.1f:1 (%s < %.1f:1)", Report.Ratio, Report.PairName, ContrastWarnThreshold))
+        Label:SetText(string.format("Contrast warning: %.1f:1 (%s, below %.1f:1)", Report.Ratio, Report.PairName, ContrastWarnThreshold))
     end
 
     if Label.TextLabel then
