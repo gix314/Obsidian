@@ -10915,9 +10915,12 @@ do
             Parent = ListFrame,
         })
 
+        local CardHeight = 28
+        local CardStride = 32
+
         local NoResultsLabel = New("TextLabel", {
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 26),
+            Size = UDim2.new(1, 0, 0, CardHeight),
             Text = "No results found",
             TextSize = 13,
             TextTransparency = 0.5,
@@ -10929,7 +10932,6 @@ do
         local Cards = {}
         local IsOpen = false
         local OpenTween = nil
-        local CardStride = 30
         local IsDragging = false
         local DragCard = nil
         local DragIndex = 1
@@ -11000,11 +11002,11 @@ do
 
             if VisibleCount == 0 then
                 NoResultsLabel.Visible = IsOpen
-                return IsOpen and (26 + 8) or 0
+                return IsOpen and (CardHeight + 8) or 0
             end
 
             NoResultsLabel.Visible = false
-            return (VisibleCount - 1) * CardStride + 26 + 8
+            return (VisibleCount - 1) * CardStride + CardHeight + 8
         end
 
         local function TweenHeight(TargetHeight: number, OnDone: (() -> ())?)
@@ -11064,14 +11066,27 @@ do
             end
         end
 
-        local function UpdateCardLabel(Index: number)
+        local function UpdateCardState(Index: number)
             local Item = Cards[Index]
             if not Item then
                 return
             end
 
-            Item.Label.Text = string.format("<b>%d.</b> %s", Index, Item.Name)
+            local Total = #PriorityList.Value
+            local CanUp = not PriorityList.Disabled and Index > 1 and SearchBox.Text == ""
+            local CanDown = not PriorityList.Disabled and Index < Total and SearchBox.Text == ""
+
             Item.RankBox.Text = tostring(Index)
+            Item.UpBtn.Active = CanUp
+            Item.DownBtn.Active = CanDown
+            SetIconProperties(Item.UpIcon, { ImageTransparency = CanUp and 0.25 or 0.8 })
+            SetIconProperties(Item.DownIcon, { ImageTransparency = CanDown and 0.25 or 0.8 })
+        end
+
+        local function RefreshAllCardStates()
+            for Index = 1, #Cards do
+                UpdateCardState(Index)
+            end
         end
 
         local function MoveItem(FromIndex: number, ToIndex: number)
@@ -11088,12 +11103,44 @@ do
             local MinIdx = math.min(FromIndex, ToIndex)
             local MaxIdx = math.max(FromIndex, ToIndex)
             for Index = MinIdx, MaxIdx do
-                UpdateCardLabel(Index)
                 PlayTween(Cards[Index].Frame, Library.TweenInfo, { Position = UDim2.fromOffset(0, (Index - 1) * CardStride) })
             end
 
+            RefreshAllCardStates()
             UpdateSummary()
             PriorityList:RunChanged()
+        end
+
+        local function CreateGripIcon(Parent: Instance, ZIndex: number)
+            local Grip = New("Frame", {
+                AnchorPoint = Vector2.new(0, 0.5),
+                BackgroundTransparency = 1,
+                Position = UDim2.new(0, 8, 0.5, 0),
+                Size = UDim2.fromOffset(8, 12),
+                ZIndex = ZIndex,
+                Parent = Parent,
+            })
+
+            local Dots = {}
+            for Col = 0, 1 do
+                for Row = 0, 2 do
+                    local Dot = New("Frame", {
+                        BackgroundColor3 = "FontColor",
+                        BackgroundTransparency = PriorityList.Disabled and 0.85 or 0.55,
+                        Position = UDim2.fromOffset(Col * 4, Row * 4 + 1),
+                        Size = UDim2.fromOffset(2, 2),
+                        ZIndex = ZIndex,
+                        Parent = Grip,
+                    })
+                    New("UICorner", {
+                        CornerRadius = UDim.new(1, 0),
+                        Parent = Dot,
+                    })
+                    table.insert(Dots, Dot)
+                end
+            end
+
+            return Dots
         end
 
         local function RebuildCards()
@@ -11107,7 +11154,7 @@ do
                 local CardFrame = New("Frame", {
                     BackgroundColor3 = "MainColor",
                     Position = UDim2.fromOffset(0, (Index - 1) * CardStride),
-                    Size = UDim2.new(1, 0, 0, 26),
+                    Size = UDim2.new(1, 0, 0, CardHeight),
                     ZIndex = 2,
                     Parent = ListFrame,
                 })
@@ -11121,11 +11168,38 @@ do
                     Parent = CardFrame,
                 })
 
+                local GripDots = CreateGripIcon(CardFrame, 3)
+
+                local RankBox = New("TextBox", {
+                    AnchorPoint = Vector2.new(0, 0.5),
+                    BackgroundColor3 = "BackgroundColor",
+                    BackgroundTransparency = 1,
+                    ClearTextOnFocus = true,
+                    Position = UDim2.new(0, 20, 0.5, 0),
+                    Size = UDim2.fromOffset(22, 18),
+                    Text = tostring(Index),
+                    TextEditable = not PriorityList.Disabled,
+                    TextSize = 12,
+                    TextTransparency = PriorityList.Disabled and 0.8 or 0.45,
+                    TextXAlignment = Enum.TextXAlignment.Center,
+                    ZIndex = 4,
+                    Parent = CardFrame,
+                })
+                New("UICorner", {
+                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                    Parent = RankBox,
+                })
+                local RankStroke = New("UIStroke", {
+                    Color = "OutlineColor",
+                    Transparency = 1,
+                    Parent = RankBox,
+                })
+
                 local CardLabel = New("TextLabel", {
                     BackgroundTransparency = 1,
-                    Position = UDim2.fromOffset(8, 0),
-                    Size = UDim2.new(1, -52, 1, 0),
-                    Text = string.format("<b>%d.</b> %s", Index, tostring(Val)),
+                    Position = UDim2.fromOffset(48, 0),
+                    Size = UDim2.new(1, -104, 1, 0),
+                    Text = tostring(Val),
                     TextSize = 13,
                     TextTransparency = PriorityList.Disabled and 0.8 or 0,
                     TextTruncate = Enum.TextTruncate.AtEnd,
@@ -11134,35 +11208,44 @@ do
                     Parent = CardFrame,
                 })
 
-                local RankWrap = New("Frame", {
+                local UpBtn = New("TextButton", {
                     AnchorPoint = Vector2.new(1, 0.5),
-                    BackgroundColor3 = "BackgroundColor",
-                    Position = UDim2.new(1, -4, 0.5, 0),
-                    Size = UDim2.fromOffset(36, 18),
-                    ZIndex = 3,
+                    BackgroundTransparency = 1,
+                    Position = UDim2.new(1, -28, 0.5, 0),
+                    Size = UDim2.fromOffset(22, 22),
+                    Text = "",
+                    ZIndex = 4,
                     Parent = CardFrame,
                 })
-                table.insert(Library.Corners, New("UICorner", {
-                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
-                    Parent = RankWrap,
-                }))
-                New("UIStroke", {
-                    Color = "OutlineColor",
-                    Transparency = PriorityList.Disabled and 0.5 or 0,
-                    Parent = RankWrap,
+                local UpIcon = Library:CreateIcon(ArrowIcon, {
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    ImageColor3 = "FontColor",
+                    ImageTransparency = 0.25,
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    Rotation = 0,
+                    Size = UDim2.fromOffset(14, 14),
+                    ZIndex = 4,
+                    Parent = UpBtn,
                 })
 
-                local RankBox = New("TextBox", {
+                local DownBtn = New("TextButton", {
+                    AnchorPoint = Vector2.new(1, 0.5),
                     BackgroundTransparency = 1,
-                    ClearTextOnFocus = false,
-                    Size = UDim2.fromScale(1, 1),
-                    Text = tostring(Index),
-                    TextEditable = not PriorityList.Disabled,
-                    TextSize = 12,
-                    TextTransparency = PriorityList.Disabled and 0.8 or 0,
-                    TextXAlignment = Enum.TextXAlignment.Center,
+                    Position = UDim2.new(1, -4, 0.5, 0),
+                    Size = UDim2.fromOffset(22, 22),
+                    Text = "",
                     ZIndex = 4,
-                    Parent = RankWrap,
+                    Parent = CardFrame,
+                })
+                local DownIcon = Library:CreateIcon(ArrowIcon, {
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    ImageColor3 = "FontColor",
+                    ImageTransparency = 0.25,
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    Rotation = 180,
+                    Size = UDim2.fromOffset(14, 14),
+                    ZIndex = 4,
+                    Parent = DownBtn,
                 })
 
                 local function GetCardIndex()
@@ -11174,6 +11257,12 @@ do
                     return Index
                 end
 
+                table.insert(PriorityList.Connections, RankBox.Focused:Connect(function()
+                    if PriorityList.Disabled then return end
+                    PlayTween(RankBox, Library.TweenInfo, { BackgroundTransparency = 0, TextTransparency = 0 })
+                    PlayTween(RankStroke, Library.TweenInfo, { Transparency = 0, Color = Library.Scheme.AccentColor })
+                end))
+
                 table.insert(PriorityList.Connections, RankBox:GetPropertyChangedSignal("Text"):Connect(function()
                     local Cleaned = string.gsub(RankBox.Text, "%D", "")
                     if Cleaned ~= RankBox.Text then
@@ -11182,12 +11271,50 @@ do
                 end))
 
                 table.insert(PriorityList.Connections, RankBox.FocusLost:Connect(function()
+                    PlayTween(RankBox, Library.TweenInfo, {
+                        BackgroundTransparency = 1,
+                        TextTransparency = PriorityList.Disabled and 0.8 or 0.45,
+                    })
+                    PlayTween(RankStroke, Library.TweenInfo, { Transparency = 1, Color = Library.Scheme.OutlineColor })
+
                     local Current = GetCardIndex()
                     local NewPos = tonumber(RankBox.Text)
-                    if not PriorityList.Disabled and NewPos and NewPos >= 1 and NewPos <= #PriorityList.Value and NewPos ~= Current then
+                    if not PriorityList.Disabled and SearchBox.Text == "" and NewPos and NewPos >= 1 and NewPos <= #PriorityList.Value and NewPos ~= Current then
                         MoveItem(Current, NewPos)
                     else
                         RankBox.Text = tostring(Current)
+                    end
+                end))
+
+                table.insert(PriorityList.Connections, UpBtn.MouseEnter:Connect(function()
+                    local Current = GetCardIndex()
+                    if not PriorityList.Disabled and Current > 1 and SearchBox.Text == "" then
+                        TweenIcon(UpIcon, { ImageTransparency = 0 })
+                    end
+                end))
+                table.insert(PriorityList.Connections, UpBtn.MouseLeave:Connect(function()
+                    UpdateCardState(GetCardIndex())
+                end))
+                table.insert(PriorityList.Connections, UpBtn.MouseButton1Click:Connect(function()
+                    local Current = GetCardIndex()
+                    if not PriorityList.Disabled and Current > 1 and SearchBox.Text == "" then
+                        MoveItem(Current, Current - 1)
+                    end
+                end))
+
+                table.insert(PriorityList.Connections, DownBtn.MouseEnter:Connect(function()
+                    local Current = GetCardIndex()
+                    if not PriorityList.Disabled and Current < #PriorityList.Value and SearchBox.Text == "" then
+                        TweenIcon(DownIcon, { ImageTransparency = 0 })
+                    end
+                end))
+                table.insert(PriorityList.Connections, DownBtn.MouseLeave:Connect(function()
+                    UpdateCardState(GetCardIndex())
+                end))
+                table.insert(PriorityList.Connections, DownBtn.MouseButton1Click:Connect(function()
+                    local Current = GetCardIndex()
+                    if not PriorityList.Disabled and Current < #PriorityList.Value and SearchBox.Text == "" then
+                        MoveItem(Current, Current + 1)
                     end
                 end))
 
@@ -11238,12 +11365,18 @@ do
                 table.insert(Cards, {
                     Frame = CardFrame,
                     Stroke = CardStroke,
+                    GripDots = GripDots,
                     Label = CardLabel,
                     RankBox = RankBox,
+                    UpBtn = UpBtn,
+                    UpIcon = UpIcon,
+                    DownBtn = DownBtn,
+                    DownIcon = DownIcon,
                     Name = tostring(Val),
                 })
             end
 
+            RefreshAllCardStates()
             if IsOpen then
                 TweenHeight(GetFullHeight())
             end
@@ -11261,6 +11394,7 @@ do
                 end
             end
 
+            RefreshAllCardStates()
             if IsOpen then
                 TweenHeight(GetFullHeight())
             end
@@ -11336,9 +11470,13 @@ do
             for _, Card in Cards do
                 Card.Stroke.Transparency = PriorityList.Disabled and 0.5 or 0
                 Card.Label.TextTransparency = PriorityList.Disabled and 0.8 or 0
-                Card.RankBox.TextTransparency = PriorityList.Disabled and 0.8 or 0
+                Card.RankBox.TextTransparency = PriorityList.Disabled and 0.8 or 0.45
                 Card.RankBox.TextEditable = not PriorityList.Disabled
+                for _, Dot in Card.GripDots do
+                    Dot.BackgroundTransparency = PriorityList.Disabled and 0.85 or 0.55
+                end
             end
+            RefreshAllCardStates()
         end
 
         function PriorityList:SetVisible(Visible: boolean)
