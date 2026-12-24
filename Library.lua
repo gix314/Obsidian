@@ -257,6 +257,8 @@ local Library = {
     NotifyOnError = false,
     ShowCustomCursor = true,
     ForceCheckbox = false,
+    SliderStyle = "Knob",
+    Fonts = {},
 
     CantDragForced = false,
     DraggableElements = {},
@@ -537,6 +539,7 @@ local Templates = {
 
         Prefix = "",
         Suffix = "",
+        Style = nil,
 
         Callback = function() end,
         Changed = function() end,
@@ -553,6 +556,7 @@ local Templates = {
 
         Multi = false,
         DragSelect = false,
+        ShowSelectAll = true,
         MaxVisibleDropdownItems = 8,
         KeepDisabledValuePosition = false,
         AutoWidth = false,
@@ -770,6 +774,30 @@ local function StopTween(Tween: TweenBase, Destroy: boolean?)
     if Destroy == true then
         pcall(Tween.Destroy, Tween)
     end
+end
+
+local ActiveObjectTweens = setmetatable({}, { __mode = "k" })
+
+local function PlayTween(Object: Instance, Info: TweenInfo, Goals: { [string]: any })
+    local Prev = ActiveObjectTweens[Object]
+    if Prev then
+        StopTween(Prev, true)
+        ActiveObjectTweens[Object] = nil
+    end
+
+    local Tween = TweenService:Create(Object, Info, Goals)
+    ActiveObjectTweens[Object] = Tween
+
+    Tween.Completed:Once(function()
+        if ActiveObjectTweens[Object] == Tween then
+            ActiveObjectTweens[Object] = nil
+        end
+
+        pcall(Tween.Destroy, Tween)
+    end)
+
+    Tween:Play()
+    return Tween
 end
 
 local function Trim(Text: string)
@@ -1526,11 +1554,17 @@ function Library:UpdateSearch(SearchText)
     if Trim(Search) == "" then
         Library.Searching = false
         Library.LastSearchTab = nil
+        if Library.NoSearchResultsLabel then
+            Library.NoSearchResultsLabel.Visible = false
+        end
         return
     end
     if not Library.GlobalSearch and Library.ActiveTab and Library.ActiveTab.IsKeyTab then
         Library.Searching = false
         Library.LastSearchTab = nil
+        if Library.NoSearchResultsLabel then
+            Library.NoSearchResultsLabel.Visible = false
+        end
         return
     end
 
@@ -1564,6 +1598,10 @@ function Library:UpdateSearch(SearchText)
                 ResetTab(Tab)
             end
         end
+    end
+
+    if Library.NoSearchResultsLabel then
+        Library.NoSearchResultsLabel.Visible = BestTab == nil
     end
 
     local StayOnActive = ActiveHasVisible and ActiveScore >= BestScore
@@ -1808,10 +1846,7 @@ local function SetIconProperties(Target: GuiObject, Properties: { [string]: any 
 end
 
 local function TweenIcon(Target: GuiObject, Properties: { [string]: any }): Tween
-    local Tween = TweenService:Create(Target, Library.TweenInfo, IconProperties(Target.ClassName, Properties))
-    Tween:Play()
-
-    return Tween
+    return PlayTween(Target, Library.TweenInfo, IconProperties(Target.ClassName, Properties))
 end
 
 function Library:CreateIcon(Icon: Icon?, Properties: { [string]: any }?, IsButton: boolean?): GuiObject
@@ -2054,7 +2089,6 @@ end
 local function RestoreMouseIcon()
     pcall(function()
         RunService:UnbindFromRenderStep(Library.ShowCursorBinding)
-        RunService.RenderStepped:Wait()
     end)
 
     UserInputService.MouseIconEnabled = Library.OriginalMouseIconEnabled
@@ -2237,20 +2271,22 @@ function Library:GetKeyString(KeyCode: Enum.KeyCode)
     return KeyCode.Name
 end
 
+local TextBoundsParams = Instance.new("GetTextBoundsParams")
+TextBoundsParams.RichText = true
+
 function Library:GetTextBounds(Text: string, Font: Font, Size: number, Width: number?): (number, number)
     local Scale = Library.DPIScale
-    local Params = Instance.new("GetTextBoundsParams")
-    Params.Text = Text
-    Params.RichText = true
-    Params.Font = Font
-    Params.Size = Size * Scale
+    local Camera = workspace.CurrentCamera
+    TextBoundsParams.Text = Text
+    TextBoundsParams.Font = Font
+    TextBoundsParams.Size = Size * Scale
     if Width then
-        Params.Width = Width * Scale
+        TextBoundsParams.Width = Width * Scale
     else
-        Params.Width = workspace.CurrentCamera.ViewportSize.X - 32
+        TextBoundsParams.Width = (Camera and Camera.ViewportSize.X or 1920) - 32
     end
 
-    local Bounds = TextService:GetTextBoundsAsync(Params)
+    local Bounds = TextService:GetTextBoundsAsync(TextBoundsParams)
     return math.ceil(Bounds.X / Scale), math.ceil(Bounds.Y / Scale)
 end
 
@@ -4259,9 +4295,25 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
         Signals = {},
     }
 
+    local function HideTooltip()
+        if CurrentHoverInstance ~= HoverInstance then
+            return
+        end
+
+        TooltipLabel.Visible = false
+        CurrentHoverInstance = nil
+    end
+
+    local function UpdateTooltipPos(Pos: Vector2 | Vector3)
+        TooltipLabel.Position = UDim2.fromOffset(
+            Pos.X + (Library.ShowCustomCursor and 8 or 14),
+            Pos.Y + (Library.ShowCustomCursor and 8 or 12)
+        )
+    end
+
     local function DoHover()
         if
-            CurrentHoverInstance == HoverInstance
+            (CurrentHoverInstance == HoverInstance and TooltipLabel.Visible)
             or Library.ActiveDialog
             or (CurrentMenu and not HoverInstance:IsDescendantOf(CurrentMenu.Menu) and Library:MouseIsOverFrame(CurrentMenu.Menu, Mouse))
             or (TooltipTable.Disabled and typeof(DisabledInfoStr) ~= "string")
@@ -4279,29 +4331,9 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
         end
 
         TooltipLabel.Text = TooltipTable.Disabled and DisabledInfoStr or InfoStr
-        TooltipLabel.Position = UDim2.fromOffset(
-            Mouse.X + (Library.ShowCustomCursor and 8 or 14),
-            Mouse.Y + (Library.ShowCustomCursor and 8 or 12)
-        )
+        UpdateTooltipPos(Mouse)
         TooltipLabel.Visible = true
         UpdateTooltipSize(true)
-
-        while
-            (Library.Toggled or Library.ActiveLoading)
-            and not Library.ActiveDialog
-            and Library:MouseIsOverFrame(HoverInstance, Mouse)
-            and not (CurrentMenu and not HoverInstance:IsDescendantOf(CurrentMenu.Menu) and Library:MouseIsOverFrame(CurrentMenu.Menu, Mouse))
-        do
-            TooltipLabel.Position = UDim2.fromOffset(
-                Mouse.X + (Library.ShowCustomCursor and 8 or 14),
-                Mouse.Y + (Library.ShowCustomCursor and 8 or 12)
-            )
-
-            RunService.RenderStepped:Wait()
-        end
-
-        TooltipLabel.Visible = false
-        CurrentHoverInstance = nil
     end
 
     local function GiveSignal(Connection: RBXScriptConnection | RBXScriptSignal)
@@ -4315,13 +4347,26 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
 
     GiveSignal(HoverInstance.MouseEnter:Connect(DoHover))
     GiveSignal(HoverInstance.MouseMoved:Connect(DoHover))
-    GiveSignal(HoverInstance.MouseLeave:Connect(function()
-        if CurrentHoverInstance ~= HoverInstance then
+    GiveSignal(HoverInstance.MouseLeave:Connect(HideTooltip))
+    GiveSignal(UserInputService.InputChanged:Connect(function(Input: InputObject)
+        if CurrentHoverInstance ~= HoverInstance or not TooltipLabel.Visible then
+            return
+        end
+        if not IsMovementInput(Input) then
             return
         end
 
-        TooltipLabel.Visible = false
-        CurrentHoverInstance = nil
+        if
+            not (Library.Toggled or Library.ActiveLoading)
+            or Library.ActiveDialog
+            or not Library:MouseIsOverFrame(HoverInstance, Input.Position)
+            or (CurrentMenu and not HoverInstance:IsDescendantOf(CurrentMenu.Menu) and Library:MouseIsOverFrame(CurrentMenu.Menu, Input.Position))
+        then
+            HideTooltip()
+            return
+        end
+
+        UpdateTooltipPos(Input.Position)
     end))
 
     function TooltipTable:Destroy()
@@ -4332,16 +4377,10 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
             end
         end
 
-        if CurrentHoverInstance == HoverInstance then
-            if TooltipLabel then
-                TooltipLabel.Visible = false
-            end
-
-            CurrentHoverInstance = nil
-        end
+        HideTooltip()
     end
 
-    table.insert(Tooltips, TooltipLabel)
+    table.insert(Tooltips, TooltipTable)
     return TooltipTable
 end
 
@@ -5385,6 +5424,10 @@ do
             KeyPicker:RunChanged(IsKeyValid, KeyCode)
         end
 
+        function KeyPicker:Reset()
+            KeyPicker:SetValue({ KeyPicker.Default, KeyPicker.DefaultMode, table.clone(KeyPicker.DefaultModifiers or {}) })
+        end
+
         function KeyPicker:SetText(Text)
             KeyPicker.Text = Text
             KeybindsToggle:SetText(Text)
@@ -5408,7 +5451,40 @@ do
             end
         end
 
+        local LongPressFired = false
+        table.insert(KeyPicker.Connections, Picker.InputBegan:Connect(function(Input: InputObject)
+            if ParentObj.Disabled or Input.UserInputType ~= Enum.UserInputType.Touch then
+                return
+            end
+
+            LongPressFired = false
+            local Released = false
+            local EndConn
+            EndConn = Input.Changed:Connect(function()
+                if Input.UserInputState == Enum.UserInputState.End or Input.UserInputState == Enum.UserInputState.Cancel then
+                    Released = true
+                    if EndConn then
+                        EndConn:Disconnect()
+                        EndConn = nil
+                    end
+                end
+            end)
+
+            task.delay(0.45, function()
+                if Released or KeyPicker.Destroyed or ParentObj.Disabled or Picking then
+                    return
+                end
+
+                LongPressFired = true
+                MenuTable:Toggle()
+            end)
+        end))
+
         table.insert(KeyPicker.Connections, Picker.MouseButton1Click:Connect(function()
+            if LongPressFired then
+                LongPressFired = false
+                return
+            end
             if Picking or Library.IsPicking or ParentObj.Disabled then
                 return
             end
@@ -5605,17 +5681,19 @@ do
                 elseif KeyPicker.Mode == "Press" then
                     KeyPicker:DoClick()
                 elseif KeyPicker.Mode == "Hold" then
-                    InputChanged = Input.Changed:Connect(function()
+                    local HoldConn
+                    HoldConn = Input.Changed:Connect(function()
                         if KeyPicker:GetState() then
                             return
                         end
 
                         KeyPicker:Update()
-                        if InputChanged and InputChanged.Connected then
-                            InputChanged:Disconnect()
-                            InputChanged = nil
+                        if HoldConn and HoldConn.Connected then
+                            HoldConn:Disconnect()
+                            HoldConn = nil
                         end
                     end)
+                    table.insert(KeyPicker.Connections, HoldConn)
                 end
 
                 KeyPicker:Update()
@@ -5631,6 +5709,7 @@ do
         table.insert(ParentObj.Addons, KeyPicker)
 
         KeyPicker.Default = KeyPicker.Value
+        KeyPicker.DefaultMode = KeyPicker.Mode
         KeyPicker.DefaultModifiers = table.clone(KeyPicker.Modifiers or {})
 
         function KeyPicker:Destroy()
@@ -5772,7 +5851,6 @@ do
             })
         )
 
-        --// Color Menu \\--
         local MapSize = Library.IsMobile and 140 or 200
         local BarWidth = 16
         local MenuWidth = MapSize + BarWidth + 6 + 12
@@ -5815,7 +5893,6 @@ do
         ColorMenu.List.Padding = UDim.new(0, 0)
         ColorPicker.ColorMenu = ColorMenu
 
-        --// Content Holder \\--
         local ContentHolder = New("Frame", {
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
@@ -5834,7 +5911,6 @@ do
             Parent = ContentHolder,
         })
 
-        --// Footer \\--
         local FooterHeight = Library.IsMobile and 30 or 22
 
         local FooterBackground = New("Frame", {
@@ -5913,7 +5989,6 @@ do
             Parent = ColorHolder,
         })
 
-        --// Sat Map
         local SatVipMap = New("ImageButton", {
             BackgroundColor3 = ColorPicker.Value,
             Image = CustomImageManager.GetAsset("SaturationMap"),
@@ -5936,7 +6011,6 @@ do
             Parent = SatVibCursor,
         })
 
-        --// Hue
         local HueSelector = New("TextButton", {
             Size = UDim2.fromOffset(BarWidth, MapSize),
             Text = "",
@@ -5958,7 +6032,6 @@ do
             Parent = HueSelector,
         })
 
-        --// Alpha
         local TransparencySelector, TransparencyColor, TransparencyCursor
         if Info.Transparency then
             TransparencySelector = New("ImageButton", {
@@ -5994,7 +6067,48 @@ do
             })
         end
 
-        --// Resizing \\--
+        local DragCleanups = {}
+        local function BindColorDrag(Gui: GuiObject, OnMove: (Vector2) -> ())
+            local ActiveInput: InputObject? = nil
+            local MoveConn: RBXScriptConnection? = nil
+            local EndConn: RBXScriptConnection? = nil
+
+            local function Stop()
+                ActiveInput = nil
+                if MoveConn then MoveConn:Disconnect(); MoveConn = nil end
+                if EndConn then EndConn:Disconnect(); EndConn = nil end
+                Library.CantDragForced = false
+            end
+
+            table.insert(DragCleanups, Stop)
+
+            table.insert(ColorPicker.Connections, Gui.InputBegan:Connect(function(Input: InputObject)
+                if ActiveInput or ColorPicker.Destroyed or not IsClickInput(Input) then
+                    return
+                end
+
+                ActiveInput = Input
+                Library.CantDragForced = true
+                OnMove(Vector2.new(Input.Position.X, Input.Position.Y))
+
+                MoveConn = UserInputService.InputChanged:Connect(function(ChangeInput: InputObject)
+                    if ColorPicker.Destroyed or not ActiveInput then
+                        Stop()
+                        return
+                    end
+                    if IsMovementInput(ChangeInput) then
+                        OnMove(Vector2.new(ChangeInput.Position.X, ChangeInput.Position.Y))
+                    end
+                end)
+
+                EndConn = UserInputService.InputEnded:Connect(function(EndInput: InputObject)
+                    if EndInput == ActiveInput or (IsMouseInput(EndInput) and EndInput.UserInputType == ActiveInput.UserInputType) then
+                        Stop()
+                    end
+                end)
+            end))
+        end
+
         local ResizeGrabber
         if Info.Resizable then
             local BaseMapSize = 200
@@ -6090,25 +6204,25 @@ do
                 Parent = ResizeGrabber,
             })
 
+            local StartMouse: Vector2
+            local StartWidth: number
+            local StartHeight: number
             table.insert(ColorPicker.Connections, ResizeGrabber.InputBegan:Connect(function(Input: InputObject)
-                if not IsDragInput(Input) then
+                if IsClickInput(Input) then
+                    StartMouse = Vector2.new(Input.Position.X, Input.Position.Y)
+                    StartWidth = ColorPicker.MapWidth
+                    StartHeight = ColorPicker.MapHeight
+                end
+            end))
+
+            BindColorDrag(ResizeGrabber, function(Pos: Vector2)
+                if not StartMouse then
                     return
                 end
 
-                Library.CantDragForced = true
-                local StartMouse = Vector2.new(Mouse.X, Mouse.Y)
-                local StartWidth = ColorPicker.MapWidth
-                local StartHeight = ColorPicker.MapHeight
-
-                while IsDragInput(Input) and not ColorPicker.Destroyed do
-                    local Delta = (Vector2.new(Mouse.X, Mouse.Y) - StartMouse) / Library.DPIScale
-                    UpdateColorMenuSize(StartWidth + Delta.X, StartHeight + Delta.Y)
-
-                    RunService.RenderStepped:Wait()
-                end
-
-                Library.CantDragForced = false
-            end))
+                local Delta = (Pos - StartMouse) / Library.DPIScale
+                UpdateColorMenuSize(StartWidth + Delta.X, StartHeight + Delta.Y)
+            end)
         end
 
         local InfoHolder = New("Frame", {
@@ -6167,7 +6281,6 @@ do
             })
         )
 
-        --// Context Menu \\--
         local ContextMenu
         ContextMenu = Library:AddContextMenu(Holder, UDim2.fromOffset(93, 0), function()
             return { Holder.AbsoluteSize.X + 1.5, 0.5 }
@@ -6207,15 +6320,15 @@ do
                 end))
 
                 table.insert(ColorPicker.Connections, Button.MouseEnter:Connect(function()
-                    TweenService:Create(Button, Library.TweenInfo, {
+                    PlayTween(Button, Library.TweenInfo, {
                         BackgroundTransparency = 0.7,
-                    }):Play()
+                    })
                 end))
 
                 table.insert(ColorPicker.Connections, Button.MouseLeave:Connect(function()
-                    TweenService:Create(Button, Library.TweenInfo, {
+                    PlayTween(Button, Library.TweenInfo, {
                         BackgroundTransparency = 1,
-                    }):Play()
+                    })
                 end))
             end
 
@@ -6223,7 +6336,7 @@ do
                 Library.CopiedColor = { ColorPicker.Value, ColorPicker.Transparency }
             end)
 
-            ColorPicker.SetValueRGB = function(...) end --// make luau lsp shut up
+            ColorPicker.SetValueRGB = function(...) end
             CreateButton("Paste color", function()
                 if not Library.CopiedColor then
                     return
@@ -6247,7 +6360,6 @@ do
             end
         end
 
-        --// Copy/Paste Buttons \\--
         local ActionHolder = New("Frame", {
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 20),
@@ -6304,27 +6416,27 @@ do
         local PasteColorResetId = 0
 
         table.insert(ColorPicker.Connections, CopyColorButton.MouseEnter:Connect(function()
-            TweenService:Create(CopyColorButton, Library.TweenInfo, {
+            PlayTween(CopyColorButton, Library.TweenInfo, {
                 BackgroundColor3 = Library:GetBetterColor(Library.Scheme.MainColor, 10),
-            }):Play()
+            })
         end))
 
         table.insert(ColorPicker.Connections, CopyColorButton.MouseLeave:Connect(function()
-            TweenService:Create(CopyColorButton, Library.TweenInfo, {
+            PlayTween(CopyColorButton, Library.TweenInfo, {
                 BackgroundColor3 = Library.Scheme.MainColor,
-            }):Play()
+            })
         end))
 
         table.insert(ColorPicker.Connections, PasteColorButton.MouseEnter:Connect(function()
-            TweenService:Create(PasteColorButton, Library.TweenInfo, {
+            PlayTween(PasteColorButton, Library.TweenInfo, {
                 BackgroundColor3 = Library:GetBetterColor(Library.Scheme.MainColor, 10),
-            }):Play()
+            })
         end))
 
         table.insert(ColorPicker.Connections, PasteColorButton.MouseLeave:Connect(function()
-            TweenService:Create(PasteColorButton, Library.TweenInfo, {
+            PlayTween(PasteColorButton, Library.TweenInfo, {
                 BackgroundColor3 = Library.Scheme.MainColor,
-            }):Play()
+            })
         end))
 
         table.insert(ColorPicker.Connections, CopyColorButton.MouseButton1Click:Connect(function()
@@ -6363,7 +6475,6 @@ do
             end)
         end))
 
-        --// End \\--
         function ColorPicker:SetHSVFromRGB(Color)
             ColorPicker.Hue, ColorPicker.Sat, ColorPicker.Vib = Color:ToHSV()
         end
@@ -6461,7 +6572,44 @@ do
             ColorPicker:Update()
         end
 
+        function ColorPicker:Reset()
+            ColorPicker:SetValueRGB(ColorPicker.Default, ColorPicker.DefaultTransparency)
+        end
+
+        local ColorLongPressFired = false
+        table.insert(ColorPicker.Connections, Holder.InputBegan:Connect(function(Input: InputObject)
+            if ParentObj.Disabled or Input.UserInputType ~= Enum.UserInputType.Touch then
+                return
+            end
+
+            ColorLongPressFired = false
+            local Released = false
+            local EndConn
+            EndConn = Input.Changed:Connect(function()
+                if Input.UserInputState == Enum.UserInputState.End or Input.UserInputState == Enum.UserInputState.Cancel then
+                    Released = true
+                    if EndConn then
+                        EndConn:Disconnect()
+                        EndConn = nil
+                    end
+                end
+            end)
+
+            task.delay(0.45, function()
+                if Released or ColorPicker.Destroyed or ParentObj.Disabled then
+                    return
+                end
+
+                ColorLongPressFired = true
+                ContextMenu:Toggle()
+            end)
+        end))
+
         table.insert(ColorPicker.Connections, Holder.MouseButton1Click:Connect(function()
+            if ColorLongPressFired then
+                ColorLongPressFired = false
+                return
+            end
             if ParentObj.Disabled then
                 return
             end
@@ -6477,63 +6625,51 @@ do
             ContextMenu:Toggle()
         end))
 
-        table.insert(ColorPicker.Connections, SatVipMap.InputBegan:Connect(function(Input: InputObject)
-            while IsDragInput(Input) and not ColorPicker.Destroyed do
-                local MinX = SatVipMap.AbsolutePosition.X
-                local MaxX = MinX + SatVipMap.AbsoluteSize.X
-                local LocationX = math.clamp(Mouse.X, MinX, MaxX)
+        BindColorDrag(SatVipMap, function(Pos: Vector2)
+            local MinX = SatVipMap.AbsolutePosition.X
+            local MaxX = MinX + SatVipMap.AbsoluteSize.X
+            local LocationX = math.clamp(Pos.X, MinX, MaxX)
 
-                local MinY = SatVipMap.AbsolutePosition.Y
-                local MaxY = MinY + SatVipMap.AbsoluteSize.Y
-                local LocationY = math.clamp(Mouse.Y, MinY, MaxY)
+            local MinY = SatVipMap.AbsolutePosition.Y
+            local MaxY = MinY + SatVipMap.AbsoluteSize.Y
+            local LocationY = math.clamp(Pos.Y, MinY, MaxY)
 
-                local OldSat = ColorPicker.Sat
-                local OldVib = ColorPicker.Vib
-                ColorPicker.Sat = (LocationX - MinX) / (MaxX - MinX)
-                ColorPicker.Vib = 1 - ((LocationY - MinY) / (MaxY - MinY))
+            local OldSat = ColorPicker.Sat
+            local OldVib = ColorPicker.Vib
+            ColorPicker.Sat = (LocationX - MinX) / math.max(1, MaxX - MinX)
+            ColorPicker.Vib = 1 - ((LocationY - MinY) / math.max(1, MaxY - MinY))
 
-                if ColorPicker.Sat ~= OldSat or ColorPicker.Vib ~= OldVib then
-                    ColorPicker:Update()
-                end
-
-                RunService.RenderStepped:Wait()
+            if ColorPicker.Sat ~= OldSat or ColorPicker.Vib ~= OldVib then
+                ColorPicker:Update()
             end
-        end))
+        end)
 
-        table.insert(ColorPicker.Connections, HueSelector.InputBegan:Connect(function(Input: InputObject)
-            while IsDragInput(Input) and not ColorPicker.Destroyed do
-                local Min = HueSelector.AbsolutePosition.Y
-                local Max = Min + HueSelector.AbsoluteSize.Y
-                local Location = math.clamp(Mouse.Y, Min, Max)
+        BindColorDrag(HueSelector, function(Pos: Vector2)
+            local Min = HueSelector.AbsolutePosition.Y
+            local Max = Min + HueSelector.AbsoluteSize.Y
+            local Location = math.clamp(Pos.Y, Min, Max)
 
-                local OldHue = ColorPicker.Hue
-                ColorPicker.Hue = (Location - Min) / (Max - Min)
+            local OldHue = ColorPicker.Hue
+            ColorPicker.Hue = (Location - Min) / math.max(1, Max - Min)
 
-                if ColorPicker.Hue ~= OldHue then
-                    ColorPicker:Update()
-                end
-
-                RunService.RenderStepped:Wait()
+            if ColorPicker.Hue ~= OldHue then
+                ColorPicker:Update()
             end
-        end))
+        end)
 
         if TransparencySelector then
-            table.insert(ColorPicker.Connections, TransparencySelector.InputBegan:Connect(function(Input: InputObject)
-                while IsDragInput(Input) and not ColorPicker.Destroyed do
-                    local Min = TransparencySelector.AbsolutePosition.Y
-                    local Max = TransparencySelector.AbsolutePosition.Y + TransparencySelector.AbsoluteSize.Y
-                    local Location = math.clamp(Mouse.Y, Min, Max)
+            BindColorDrag(TransparencySelector, function(Pos: Vector2)
+                local Min = TransparencySelector.AbsolutePosition.Y
+                local Max = Min + TransparencySelector.AbsoluteSize.Y
+                local Location = math.clamp(Pos.Y, Min, Max)
 
-                    local OldTransparency = ColorPicker.Transparency
-                    ColorPicker.Transparency = (Location - Min) / (Max - Min)
+                local OldTransparency = ColorPicker.Transparency
+                ColorPicker.Transparency = (Location - Min) / math.max(1, Max - Min)
 
-                    if ColorPicker.Transparency ~= OldTransparency then
-                        ColorPicker:Update()
-                    end
-
-                    RunService.RenderStepped:Wait()
+                if ColorPicker.Transparency ~= OldTransparency then
+                    ColorPicker:Update()
                 end
-            end))
+            end)
         end
 
         table.insert(ColorPicker.Connections, HueBox.FocusLost:Connect(function(Enter)
@@ -6570,16 +6706,16 @@ do
 
             table.insert(ColorPicker.Connections, TextBoxInstance.Focused:Connect(function()
                 Library.Registry[Stroke].Color = "AccentColor"
-                TweenService:Create(Stroke, Library.TweenInfo, {
+                PlayTween(Stroke, Library.TweenInfo, {
                     Color = Library.Scheme.AccentColor,
-                }):Play()
+                })
             end))
 
             table.insert(ColorPicker.Connections, TextBoxInstance.FocusLost:Connect(function()
                 Library.Registry[Stroke].Color = "OutlineColor"
-                TweenService:Create(Stroke, Library.TweenInfo, {
+                PlayTween(Stroke, Library.TweenInfo, {
                     Color = Library.Scheme.OutlineColor,
-                }):Play()
+                })
             end))
         end
 
@@ -6592,9 +6728,14 @@ do
         table.insert(ParentObj.Addons, ColorPicker)
 
         ColorPicker.Default = ColorPicker.Value
+        ColorPicker.DefaultTransparency = ColorPicker.Transparency
 
         function ColorPicker:Destroy()
             ColorPicker.Destroyed = true
+
+            for _, Stop in DragCleanups do
+                Stop()
+            end
 
             if ColorPicker.Connections then
                 for _, Connection in ColorPicker.Connections do
@@ -7849,9 +7990,9 @@ do
                 return
             end
 
-            TweenService:Create(Label, Library.TweenInfo, {
+            PlayTween(Label, Library.TweenInfo, {
                 TextTransparency = Toggle.Value and 0 or 0.4,
-            }):Play()
+            })
             TweenIcon(CheckImage, { ImageTransparency = Toggle.Value and 0 or 1 })
 
             Checkbox.BackgroundColor3 = Library.Scheme.MainColor
@@ -7889,6 +8030,10 @@ do
             if not Toggle.AnyKeyPickerPicking then
                 Toggle:RunChanged()
             end
+        end
+
+        function Toggle:Reset()
+            Toggle:SetValue(Toggle.Default)
         end
 
         function Toggle:SetDisabled(Disabled: boolean)
@@ -8121,13 +8266,13 @@ do
                 return
             end
 
-            TweenService:Create(Label, Library.TweenInfo, {
+            PlayTween(Label, Library.TweenInfo, {
                 TextTransparency = Toggle.Value and 0 or 0.4,
-            }):Play()
-            TweenService:Create(Ball, Library.TweenInfo, {
+            })
+            PlayTween(Ball, Library.TweenInfo, {
                 AnchorPoint = Vector2.new(Offset, 0),
                 Position = UDim2.fromScale(Offset, 0),
-            }):Play()
+            })
 
             Ball.BackgroundColor3 = Library.Scheme.FontColor
             Library.Registry[Ball].BackgroundColor3 = "FontColor"
@@ -8164,6 +8309,10 @@ do
             if not Toggle.AnyKeyPickerPicking then
                 Toggle:RunChanged()
             end
+        end
+
+        function Toggle:Reset()
+            Toggle:SetValue(Toggle.Default)
         end
 
         function Toggle:SetDisabled(Disabled: boolean)
@@ -8412,6 +8561,10 @@ do
             Input:RunChanged()
         end
 
+        function Input:Reset()
+            Input:SetValue(Input.Default)
+        end
+
         function Input:SetDisabled(Disabled: boolean)
             Input.Disabled = Disabled
 
@@ -8465,9 +8618,9 @@ do
             end
 
             Library.Registry[BoxStroke].Color = "AccentColor"
-            TweenService:Create(BoxStroke, Library.TweenInfo, {
+            PlayTween(BoxStroke, Library.TweenInfo, {
                 Color = Library.Scheme.AccentColor,
-            }):Play()
+            })
         end))
 
         table.insert(Input.Connections, Box.FocusLost:Connect(function()
@@ -8480,9 +8633,9 @@ do
             end
 
             Library.Registry[BoxStroke].Color = "OutlineColor"
-            TweenService:Create(BoxStroke, Library.TweenInfo, {
+            PlayTween(BoxStroke, Library.TweenInfo, {
                 Color = Library.Scheme.OutlineColor,
-            }):Play()
+            })
         end))
 
         if typeof(Input.Tooltip) == "string" or typeof(Input.DisabledTooltip) == "string" then
@@ -8553,6 +8706,8 @@ do
 
         local Groupbox = self
         local Container = Groupbox.Container
+        local SliderStyle = Info.Style or Library.SliderStyle or "Knob"
+        local IsKnob = SliderStyle == "Knob"
 
         local Slider = {
             Connections = {},
@@ -8569,6 +8724,7 @@ do
             Compact = Info.Compact,
             Rounding = Info.Rounding,
             HideMax = Info.HideMax,
+            Style = SliderStyle,
 
             Tooltip = Info.Tooltip,
             DisabledTooltip = Info.DisabledTooltip,
@@ -8587,7 +8743,7 @@ do
 
         local Holder = New("Frame", {
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, Info.Compact and 15 or 33),
+            Size = UDim2.new(1, 0, 0, IsKnob and (Info.Compact and 32 or 34) or (Info.Compact and 15 or 33)),
             Visible = Slider.Visible,
             Parent = Container,
         })
@@ -8596,9 +8752,10 @@ do
         if not Info.Compact then
             SliderLabel = New("TextLabel", {
                 BackgroundTransparency = 1,
-                Size = UDim2.new(1, 0, 0, 14),
+                Size = UDim2.new(IsKnob and 0.55 or 1, IsKnob and -4 or 0, 0, 14),
                 Text = Slider.Text,
                 TextSize = 14,
+                TextTruncate = Enum.TextTruncate.AtEnd,
                 TextXAlignment = Enum.TextXAlignment.Left,
                 Parent = Holder,
             })
@@ -8608,74 +8765,129 @@ do
             Active = not Slider.Disabled,
             AnchorPoint = Vector2.new(0, 1),
             BackgroundColor3 = "MainColor",
+            BackgroundTransparency = IsKnob and 1 or 0,
             Position = UDim2.fromScale(0, 1),
-            Size = UDim2.new(1, 0, 0, 15),
+            Size = UDim2.new(1, 0, 0, IsKnob and 16 or 15),
             Text = "",
             Parent = Holder,
         })
 
-        New("UIStroke", {
-            Color = "OutlineColor",
-            Parent = Bar,
-        })
-
-        local DisplayLabel = New("TextLabel", {
-            BackgroundTransparency = 1,
-            Size = UDim2.fromScale(1, 1),
-            Text = "",
-            TextSize = 14,
-            ZIndex = Bar.ZIndex + 2,
-            Parent = Bar,
-        })
-        New("UIStroke", {
-            ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
-            Color = GetTextStrokeColor,
-            LineJoinMode = Enum.LineJoinMode.Miter,
-            Parent = DisplayLabel,
-        })
-
-        local InputTextBox
-        if Info.AllowRightClickInput then
-            InputTextBox = New("TextBox", {
-                BackgroundTransparency = 1,
-                Size = UDim2.fromScale(1, 1),
-                Text = "",
-                TextSize = 14,
-                ZIndex = Bar.ZIndex + 3,
-                Visible = false,
-                ClearTextOnFocus = false,
+        local Track, TrackStroke, Knob, KnobStroke
+        if IsKnob then
+            Track = New("Frame", {
+                AnchorPoint = Vector2.new(0, 0.5),
+                BackgroundColor3 = "MainColor",
+                Position = UDim2.new(0, 7, 0.5, 0),
+                Size = UDim2.new(1, -14, 0, 6),
+                ZIndex = Bar.ZIndex,
                 Parent = Bar,
             })
+            TrackStroke = New("UIStroke", {
+                Color = "OutlineColor",
+                Parent = Track,
+            })
+            New("UICorner", {
+                CornerRadius = UDim.new(1, 0),
+                Parent = Track,
+            })
+        else
+            New("UIStroke", {
+                Color = "OutlineColor",
+                Parent = Bar,
+            })
+            table.insert(
+                Library.Corners,
+                New("UICorner", {
+                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                    Parent = Bar,
+                })
+            )
+        end
+
+        local DisplayLabel = New("TextLabel", {
+            AnchorPoint = Vector2.new(1, 0),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromScale(1, 0),
+            Size = IsKnob and UDim2.new(Info.Compact and 1 or 0.45, 0, 0, 14) or UDim2.fromScale(1, 1),
+            Text = "",
+            TextColor3 = IsKnob and "AccentColor" or "FontColor",
+            TextSize = 14,
+            TextXAlignment = IsKnob and (Info.Compact and Enum.TextXAlignment.Center or Enum.TextXAlignment.Right) or Enum.TextXAlignment.Center,
+            ZIndex = Bar.ZIndex + 2,
+            Parent = IsKnob and Holder or Bar,
+        })
+        if not IsKnob then
             New("UIStroke", {
                 ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
                 Color = GetTextStrokeColor,
                 LineJoinMode = Enum.LineJoinMode.Miter,
-                Parent = InputTextBox,
+                Parent = DisplayLabel,
             })
+        end
+
+        local InputTextBox
+        if Info.AllowRightClickInput then
+            InputTextBox = New("TextBox", {
+                AnchorPoint = Vector2.new(1, 0),
+                BackgroundTransparency = 1,
+                Position = UDim2.fromScale(1, 0),
+                Size = IsKnob and UDim2.new(Info.Compact and 1 or 0.45, 0, 0, 14) or UDim2.fromScale(1, 1),
+                Text = "",
+                TextColor3 = IsKnob and "AccentColor" or "FontColor",
+                TextSize = 14,
+                TextXAlignment = IsKnob and (Info.Compact and Enum.TextXAlignment.Center or Enum.TextXAlignment.Right) or Enum.TextXAlignment.Center,
+                ZIndex = Bar.ZIndex + 3,
+                Visible = false,
+                ClearTextOnFocus = false,
+                Parent = IsKnob and Holder or Bar,
+            })
+            if not IsKnob then
+                New("UIStroke", {
+                    ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+                    Color = GetTextStrokeColor,
+                    LineJoinMode = Enum.LineJoinMode.Miter,
+                    Parent = InputTextBox,
+                })
+            end
         end
 
         local Fill = New("Frame", {
             BackgroundColor3 = "AccentColor",
             Size = UDim2.fromScale(0.5, 1),
             ZIndex = Bar.ZIndex + 1,
-            Parent = Bar,
+            Parent = IsKnob and Track or Bar,
         })
-
-        table.insert(
-            Library.Corners,
+        if IsKnob then
             New("UICorner", {
-                CornerRadius = UDim.new(0, Library.CornerRadius / 2),
-                Parent = Bar,
-            })
-        )
-
-        table.insert(
-            Library.Corners,
-            New("UICorner", {
-                CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                CornerRadius = UDim.new(1, 0),
                 Parent = Fill,
             })
-        )
+            Knob = New("Frame", {
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                BackgroundColor3 = "WhiteColor",
+                Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(14, 14),
+                ZIndex = Bar.ZIndex + 3,
+                Parent = Track,
+            })
+            New("UICorner", {
+                CornerRadius = UDim.new(1, 0),
+                Parent = Knob,
+            })
+            KnobStroke = New("UIStroke", {
+                Color = "AccentColor",
+                Thickness = 2,
+                Parent = Knob,
+            })
+        else
+            table.insert(
+                Library.Corners,
+                New("UICorner", {
+                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                    Parent = Fill,
+                })
+            )
+        end
 
         function Slider:UpdateColors()
             if Library.Unloaded then
@@ -8693,6 +8905,20 @@ do
 
             Fill.BackgroundColor3 = Slider.Disabled and Library.Scheme.OutlineColor or Library.Scheme.AccentColor
             Library.Registry[Fill].BackgroundColor3 = Slider.Disabled and "OutlineColor" or "AccentColor"
+
+            if IsKnob then
+                TrackStroke.Transparency = Slider.Disabled and 0.5 or 0
+                DisplayLabel.TextColor3 = Slider.Disabled and Library.Scheme.OutlineColor or Library.Scheme.AccentColor
+                Library.Registry[DisplayLabel].TextColor3 = Slider.Disabled and "OutlineColor" or "AccentColor"
+                if InputTextBox then
+                    InputTextBox.TextColor3 = Slider.Disabled and Library.Scheme.OutlineColor or Library.Scheme.AccentColor
+                    Library.Registry[InputTextBox].TextColor3 = Slider.Disabled and "OutlineColor" or "AccentColor"
+                end
+                Knob.BackgroundColor3 = Slider.Disabled and Library.Scheme.OutlineColor or Library.Scheme.WhiteColor
+                Library.Registry[Knob].BackgroundColor3 = Slider.Disabled and "OutlineColor" or "WhiteColor"
+                KnobStroke.Color = Slider.Disabled and Library.Scheme.OutlineColor or Library.Scheme.AccentColor
+                Library.Registry[KnobStroke].Color = Slider.Disabled and "OutlineColor" or "AccentColor"
+            end
         end
 
         function Slider:Display()
@@ -8726,8 +8952,11 @@ do
                 end
             end
 
-            local X = (Slider.Value - Slider.Min) / (Slider.Max - Slider.Min)
+            local X = (Slider.Max == Slider.Min) and 0 or math.clamp((Slider.Value - Slider.Min) / (Slider.Max - Slider.Min), 0, 1)
             Fill.Size = UDim2.fromScale(X, 1)
+            if Knob then
+                Knob.Position = UDim2.fromScale(X, 0.5)
+            end
         end
 
         function Slider:OnChanged(Func)
@@ -8771,6 +9000,10 @@ do
             Slider:Display()
 
             Slider:RunChanged()
+        end
+
+        function Slider:Reset()
+            Slider:SetValue(Slider.Default)
         end
 
         function Slider:SetDisabled(Disabled: boolean)
@@ -8850,6 +9083,68 @@ do
         end
 
         local LastTap = 0
+        local Dragging = false
+        local Hovering = false
+        local DragInput: InputObject? = nil
+        local DragMoveConn: RBXScriptConnection? = nil
+        local DragEndConn: RBXScriptConnection? = nil
+
+        local function SetScrolling(Enabled: boolean)
+            if Library.ActiveTab then
+                for _, Side in Library.ActiveTab.Sides do
+                    Side.ScrollingEnabled = Enabled
+                end
+            end
+
+            if Library.ActiveLoading and Library.ActiveLoading.Sidebar then
+                Library.ActiveLoading.Sidebar.Container.ScrollingEnabled = Enabled
+            end
+        end
+
+        local function UpdateFromX(PosX: number)
+            local Target = IsKnob and Track or Bar
+            local Scale = math.clamp((PosX - Target.AbsolutePosition.X) / math.max(1, Target.AbsoluteSize.X), 0, 1)
+
+            local OldValue = Slider.Value
+            Slider.Value = Round(Slider.Min + ((Slider.Max - Slider.Min) * Scale), Slider.Rounding)
+
+            Slider:Display()
+            if Slider.Value ~= OldValue then
+                Slider:RunChanged()
+            end
+        end
+
+        local function StopSliderDrag()
+            if not Dragging then
+                return
+            end
+
+            Dragging = false
+            DragInput = nil
+            if DragMoveConn then DragMoveConn:Disconnect(); DragMoveConn = nil end
+            if DragEndConn then DragEndConn:Disconnect(); DragEndConn = nil end
+            SetScrolling(true)
+
+            if Knob and not Hovering then
+                PlayTween(Knob, Library.TweenInfo, { Size = UDim2.fromOffset(14, 14) })
+            end
+        end
+
+        if Knob then
+            table.insert(Slider.Connections, Bar.MouseEnter:Connect(function()
+                Hovering = true
+                if not Slider.Disabled then
+                    PlayTween(Knob, Library.TweenInfo, { Size = UDim2.fromOffset(16, 16) })
+                end
+            end))
+            table.insert(Slider.Connections, Bar.MouseLeave:Connect(function()
+                Hovering = false
+                if not Dragging then
+                    PlayTween(Knob, Library.TweenInfo, { Size = UDim2.fromOffset(14, 14) })
+                end
+            end))
+        end
+
         table.insert(Slider.Connections, Bar.InputBegan:Connect(function(Input: InputObject)
             local ValidInput = IsClickInput(Input) or Input.UserInputType == Enum.UserInputType.MouseButton2
             if not ValidInput or Slider.Disabled then
@@ -8878,44 +9173,33 @@ do
                 end
             end
 
-            if not IsClickInput(Input) then
+            if not IsClickInput(Input) or Dragging then
                 return
             end
 
-            if Library.ActiveTab then
-                for _, Side in Library.ActiveTab.Sides do
-                    Side.ScrollingEnabled = false
+            Dragging = true
+            DragInput = Input
+            SetScrolling(false)
+            if Knob then
+                PlayTween(Knob, Library.TweenInfo, { Size = UDim2.fromOffset(16, 16) })
+            end
+            UpdateFromX(Input.Position.X)
+
+            DragMoveConn = UserInputService.InputChanged:Connect(function(ChangeInput: InputObject)
+                if Slider.Destroyed or not Dragging then
+                    StopSliderDrag()
+                    return
                 end
-            end
-
-            if Library.ActiveLoading and Library.ActiveLoading.Sidebar then
-                Library.ActiveLoading.Sidebar.Container.ScrollingEnabled = false
-            end
-
-            while IsDragInput(Input) and not Slider.Destroyed do
-                local Location = Mouse.X
-                local Scale = math.clamp((Location - Bar.AbsolutePosition.X) / Bar.AbsoluteSize.X, 0, 1)
-
-                local OldValue = Slider.Value
-                Slider.Value = Round(Slider.Min + ((Slider.Max - Slider.Min) * Scale), Slider.Rounding)
-
-                Slider:Display()
-                if Slider.Value ~= OldValue then
-                    Slider:RunChanged()
+                if IsMovementInput(ChangeInput) then
+                    UpdateFromX(ChangeInput.Position.X)
                 end
+            end)
 
-                RunService.RenderStepped:Wait()
-            end
-
-            if Library.ActiveTab then
-                for _, Side in Library.ActiveTab.Sides do
-                    Side.ScrollingEnabled = true
+            DragEndConn = UserInputService.InputEnded:Connect(function(EndInput: InputObject)
+                if EndInput == DragInput or (IsMouseInput(EndInput) and EndInput.UserInputType == DragInput.UserInputType) then
+                    StopSliderDrag()
                 end
-            end
-
-            if Library.ActiveLoading and Library.ActiveLoading.Sidebar then
-                Library.ActiveLoading.Sidebar.Container.ScrollingEnabled = true
-            end
+            end)
         end))
 
         if typeof(Slider.Tooltip) == "string" or typeof(Slider.DisabledTooltip) == "string" then
@@ -8936,6 +9220,7 @@ do
 
         function Slider:Destroy()
             Slider.Destroyed = true
+            StopSliderDrag()
 
             if Slider.Connections then
                 for _, Connection in Slider.Connections do
@@ -9115,16 +9400,16 @@ do
 
             table.insert(Dropdown.Connections, SearchBox.Focused:Connect(function()
                 Library.Registry[DisplayStroke].Color = "AccentColor"
-                TweenService:Create(DisplayStroke, Library.TweenInfo, {
+                PlayTween(DisplayStroke, Library.TweenInfo, {
                     Color = Library.Scheme.AccentColor,
-                }):Play()
+                })
             end))
 
             table.insert(Dropdown.Connections, SearchBox.FocusLost:Connect(function()
                 Library.Registry[DisplayStroke].Color = "OutlineColor"
-                TweenService:Create(DisplayStroke, Library.TweenInfo, {
+                PlayTween(DisplayStroke, Library.TweenInfo, {
                     Color = Library.Scheme.OutlineColor,
-                }):Play()
+                })
             end))
         end
 
@@ -9214,13 +9499,36 @@ do
         local FilteredEntries = {}
         local TextWidths = {}
 
+        local NoResultsLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, ItemHeight),
+            Text = "No results found",
+            TextSize = 14,
+            TextTransparency = 0.5,
+            Visible = false,
+            Parent = MenuTable.Menu,
+        })
+
+        function Dropdown:ClearTextWidthCache()
+            table.clear(TextWidths)
+            Dropdown:RecalculateListSize()
+        end
+
         local function GetListWidth()
             local Width = GetAlignedWidth()
             if not Info.AutoWidth then
                 return Width
             end
 
+            if Info.Multi and Info.ShowSelectAll ~= false then
+                Width = math.max(Width, 165)
+            end
+
             for _, Entry in FilteredEntries do
+                if Entry.IsBulkAction then
+                    continue
+                end
+
                 local TextWidth = TextWidths[Entry.FormattedValue]
                 if not TextWidth then
                     TextWidth = Library:GetTextBounds(Entry.FormattedValue, Library.Scheme.Font, 14)
@@ -9244,10 +9552,13 @@ do
 
         function Dropdown:RecalculateListSize(Count)
             local ItemCount = Count or #FilteredEntries
-            local Y = math.clamp(ItemCount * ItemHeight, 0, Info.MaxVisibleDropdownItems * ItemHeight)
+            local IsEmptySearch = ItemCount == 0 and SearchBox and SearchBox.Text ~= ""
+            local DisplayCount = IsEmptySearch and 1 or ItemCount
+            local Y = math.clamp(DisplayCount * ItemHeight, 0, Info.MaxVisibleDropdownItems * ItemHeight)
 
-            MenuTable.Menu.CanvasSize = UDim2.fromOffset(0, ItemCount * ItemHeight)
-            MenuTable.Menu.ScrollBarThickness = ItemCount * ItemHeight > Y and 2 or 0
+            NoResultsLabel.Visible = IsEmptySearch == true
+            MenuTable.Menu.CanvasSize = UDim2.fromOffset(0, DisplayCount * ItemHeight)
+            MenuTable.Menu.ScrollBarThickness = DisplayCount * ItemHeight > Y and 2 or 0
 
             MenuTable:SetSize(function()
                 return UDim2.new(ToUDim(GetListWidth(), MenuTable.Menu.Parent.AbsoluteSize.X), UDim.new(0, Y))
@@ -9354,8 +9665,6 @@ do
             local IsDictionary = not IsSequentialArray(Values)
             local FormatListValue = Dropdown.FormatListValue or Dropdown.FormatValue
 
-            --// Fuzzy-match dropdown values the same way the sidebar search
-            --// does, so e.g. "clr" can find "Clear Inventory" in a list \\--
             local SearchQuery = SearchBox and NormalizeSearch(LowerText(SearchBox.Text)) or ""
             local IsSearching = SearchQuery ~= ""
 
@@ -9421,6 +9730,7 @@ do
             end
 
             table.clear(FilteredEntries)
+            local OptionEntries = {}
 
             for _, Group in Groups do
                 local Items = Group.Items
@@ -9429,7 +9739,6 @@ do
                         continue
                     end
 
-                    --// Best matches first; ties fall back to original order \\--
                     table.sort(Items, function(A, B)
                         if A.MatchScore ~= B.MatchScore then
                             return A.MatchScore > B.MatchScore
@@ -9439,12 +9748,12 @@ do
                 end
 
                 if Group.Divider then
-                    table.insert(FilteredEntries, Group.Divider)
+                    table.insert(OptionEntries, Group.Divider)
                 end
 
                 if Dropdown.KeepDisabledValuePosition then
                     for _, Entry in Items do
-                        table.insert(FilteredEntries, Entry)
+                        table.insert(OptionEntries, Entry)
                     end
 
                     continue
@@ -9452,15 +9761,31 @@ do
 
                 for _, Entry in Items do
                     if not Entry.IsDisabled then
-                        table.insert(FilteredEntries, Entry)
+                        table.insert(OptionEntries, Entry)
                     end
                 end
 
                 for _, Entry in Items do
                     if Entry.IsDisabled then
-                        table.insert(FilteredEntries, Entry)
+                        table.insert(OptionEntries, Entry)
                     end
                 end
+            end
+
+            if Info.Multi and Info.ShowSelectAll ~= false and #OptionEntries > 0 then
+                table.insert(FilteredEntries, {
+                    IsBulkAction = true,
+                    FormattedValue = "Select All / Deselect All",
+                })
+                table.insert(FilteredEntries, {
+                    IsDivider = true,
+                    Title = nil,
+                    FormattedValue = "",
+                })
+            end
+
+            for _, Entry in OptionEntries do
+                table.insert(FilteredEntries, Entry)
             end
         end
 
@@ -9498,6 +9823,20 @@ do
                 local IsLast = DataIndex == Total
                 Row.Corner.BottomRightRadius = IsLast and UDim.new(0, Library.CornerRadius / 2) or UDim.new(0, 0)
                 Row.Corner.BottomLeftRadius = IsLast and UDim.new(0, Library.CornerRadius / 2) or UDim.new(0, 0)
+
+                if Entry.IsBulkAction then
+                    Row.BulkFrame.Visible = true
+                    Row.Button.Visible = false
+                    Row.Image.Visible = false
+                    Row.LeftLine.Visible = false
+                    Row.RightLine.Visible = false
+                    Row.Selected = false
+                    Row.Container.BackgroundTransparency = 1
+                    continue
+                end
+
+                Row.BulkFrame.Visible = false
+                Row.Button.Visible = true
 
                 Row.Button.Text = Entry.FormattedValue
                 Row.Button.TextXAlignment = Entry.IsDivider and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
@@ -9570,7 +9909,7 @@ do
 
         local function ApplyDragIndex(Index, InRange)
             local Entry = FilteredEntries[Index]
-            if not Entry or Entry.IsDisabled or Entry.IsDivider then
+            if not Entry or Entry.IsDisabled or Entry.IsDivider or Entry.IsBulkAction then
                 return
             end
 
@@ -9700,16 +10039,152 @@ do
                 Parent = Container,
             })
 
+            local BulkFrame = New("Frame", {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(1, 1),
+                Visible = false,
+                Parent = Container,
+            })
+
+            local SelectAllBtn = New("TextButton", {
+                BackgroundColor3 = "MainColor",
+                BackgroundTransparency = 1,
+                Size = UDim2.new(0.5, -1, 1, 0),
+                Text = "Select All",
+                TextSize = 13,
+                TextTransparency = 0.25,
+                Parent = BulkFrame,
+            })
+
+            New("Frame", {
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                BackgroundColor3 = "OutlineColor",
+                Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.new(0, 1, 0.6, 0),
+                Parent = BulkFrame,
+            })
+
+            local DeselectAllBtn = New("TextButton", {
+                BackgroundColor3 = "MainColor",
+                BackgroundTransparency = 1,
+                Position = UDim2.fromScale(0.5, 0),
+                Size = UDim2.fromScale(0.5, 1),
+                Text = "Deselect All",
+                TextSize = 13,
+                TextTransparency = 0.25,
+                Parent = BulkFrame,
+            })
+
+            local function BindBulkHover(Btn: TextButton)
+                table.insert(Dropdown.Connections, Btn.MouseEnter:Connect(function()
+                    PlayTween(Btn, Library.TweenInfo, { BackgroundTransparency = 0.75, TextTransparency = 0 })
+                end))
+                table.insert(Dropdown.Connections, Btn.MouseLeave:Connect(function()
+                    PlayTween(Btn, Library.TweenInfo, { BackgroundTransparency = 1, TextTransparency = 0.25 })
+                end))
+            end
+
+            BindBulkHover(SelectAllBtn)
+            BindBulkHover(DeselectAllBtn)
+
+            table.insert(Dropdown.Connections, SelectAllBtn.MouseButton1Click:Connect(function()
+                if not Info.Multi or Dropdown.Disabled then
+                    return
+                end
+
+                local IsDictionary = not IsSequentialArray(Dropdown.Values)
+                for Key, RawValue in Dropdown.Values do
+                    if IsDropdownDivider(RawValue) then
+                        continue
+                    end
+
+                    local Val = IsDictionary and Key or RawValue
+                    local IsDisabled = table.find(Dropdown.DisabledValues, Val) ~= nil
+                        or (RawValue ~= nil and RawValue ~= Val and table.find(Dropdown.DisabledValues, RawValue) ~= nil)
+                    if not IsDisabled then
+                        Dropdown.Value[Val] = true
+                    end
+                end
+
+                for _, OtherRow in Pool do
+                    OtherRow:UpdateButton()
+                end
+                Dropdown:Display()
+                Library:UpdateDependencyBoxes()
+                Dropdown:RunChanged()
+            end))
+
+            table.insert(Dropdown.Connections, DeselectAllBtn.MouseButton1Click:Connect(function()
+                if not Info.Multi or Dropdown.Disabled then
+                    return
+                end
+
+                local KeepValue = nil
+                if not Info.AllowNull then
+                    local IsDictionary = not IsSequentialArray(Dropdown.Values)
+                    local Keys = {}
+                    for Key in Dropdown.Values do
+                        table.insert(Keys, Key)
+                    end
+                    if not IsDictionary then
+                        table.sort(Keys)
+                    end
+
+                    local FirstValid = nil
+                    for _, Key in Keys do
+                        local RawValue = Dropdown.Values[Key]
+                        if IsDropdownDivider(RawValue) then
+                            continue
+                        end
+
+                        local Val = IsDictionary and Key or RawValue
+                        local IsDisabled = table.find(Dropdown.DisabledValues, Val) ~= nil
+                            or (RawValue ~= nil and RawValue ~= Val and table.find(Dropdown.DisabledValues, RawValue) ~= nil)
+                        if not IsDisabled then
+                            if Dropdown.Value[Val] then
+                                KeepValue = Val
+                                break
+                            elseif FirstValid == nil then
+                                FirstValid = Val
+                            end
+                        end
+                    end
+
+                    if KeepValue == nil then
+                        KeepValue = FirstValid
+                    end
+                end
+
+                table.clear(Dropdown.Value)
+                if KeepValue ~= nil then
+                    Dropdown.Value[KeepValue] = true
+                end
+
+                for _, OtherRow in Pool do
+                    OtherRow:UpdateButton()
+                end
+                Dropdown:Display()
+                Library:UpdateDependencyBoxes()
+                Dropdown:RunChanged()
+            end))
+
             Row.Container = Container
             Row.Corner = Corner
             Row.Image = Image
             Row.Button = Button
             Row.LeftLine = LeftLine
             Row.RightLine = RightLine
+            Row.BulkFrame = BulkFrame
 
             function Row:UpdateButton()
                 local Entry = Row.Entry
                 if not Entry then
+                    return
+                end
+
+                if Entry.IsBulkAction then
+                    Row.Selected = false
+                    Container.BackgroundTransparency = 1
                     return
                 end
 
@@ -9739,7 +10214,7 @@ do
 
             table.insert(Dropdown.Connections, Button.MouseButton1Click:Connect(function()
                 local Entry = Row.Entry
-                if not Entry or Entry.IsDisabled or Entry.IsDivider or DragSelecting then
+                if not Entry or Entry.IsDisabled or Entry.IsDivider or Entry.IsBulkAction or DragSelecting then
                     return
                 end
 
@@ -9773,7 +10248,7 @@ do
 
             table.insert(Dropdown.Connections, Button.MouseEnter:Connect(function()
                 local Entry = Row.Entry
-                if not Entry or Entry.IsDisabled or Entry.IsDivider then
+                if not Entry or Entry.IsDisabled or Entry.IsDivider or Entry.IsBulkAction then
                     return
                 end
 
@@ -9781,19 +10256,19 @@ do
                     return
                 end
 
-                TweenService:Create(Container, Library.TweenInfo, {
+                PlayTween(Container, Library.TweenInfo, {
                     BackgroundTransparency = 0.85,
-                }):Play()
-                TweenService:Create(Button, Library.TweenInfo, {
+                })
+                PlayTween(Button, Library.TweenInfo, {
                     TextTransparency = 0.25,
-                }):Play()
+                })
 
                 TweenIcon(Row.Image, { ImageTransparency = 0.25 })
             end))
 
             table.insert(Dropdown.Connections, Button.MouseLeave:Connect(function()
                 local Entry = Row.Entry
-                if not Entry or Entry.IsDisabled or Entry.IsDivider then
+                if not Entry or Entry.IsDisabled or Entry.IsDivider or Entry.IsBulkAction then
                     return
                 end
 
@@ -9801,12 +10276,12 @@ do
                     return
                 end
 
-                TweenService:Create(Container, Library.TweenInfo, {
+                PlayTween(Container, Library.TweenInfo, {
                     BackgroundTransparency = 1,
-                }):Play()
-                TweenService:Create(Button, Library.TweenInfo, {
+                })
+                PlayTween(Button, Library.TweenInfo, {
                     TextTransparency = 0.5,
-                }):Play()
+                })
 
                 TweenIcon(Row.Image, { ImageTransparency = 0.5 })
             end))
@@ -9817,7 +10292,7 @@ do
                 end
 
                 local Entry = Row.Entry
-                if not Entry or Entry.IsDisabled or Entry.IsDivider then
+                if not Entry or Entry.IsDisabled or Entry.IsDivider or Entry.IsBulkAction then
                     return
                 end
 
@@ -9830,7 +10305,7 @@ do
                 table.clear(DragInitialValues)
 
                 for _, FilteredEntry in FilteredEntries do
-                    if FilteredEntry.IsDivider then continue end
+                    if FilteredEntry.IsDivider or FilteredEntry.IsBulkAction then continue end
                     DragInitialValues[FilteredEntry.Value] = Dropdown.Value[FilteredEntry.Value]
                 end
 
@@ -9954,6 +10429,18 @@ do
             end
 
             Dropdown:RunChanged()
+        end
+
+        function Dropdown:Reset()
+            if Info.Multi then
+                local Table = {}
+                for _, Val in Dropdown.Default do
+                    Table[Val] = true
+                end
+                Dropdown:SetValue(Table)
+            else
+                Dropdown:SetValue(Dropdown.Default[1])
+            end
         end
 
         function Dropdown:SetValues(Values)
@@ -10231,1100 +10718,126 @@ do
 
         return Dropdown
     end
+end
 
-    function Funcs:AddViewport(Idx, Info)
-        if self.Destroyed then return nil end
+do
+    local ExcludedFonts = {
+        Unknown = true,
+        Legacy = true,
+        Arial = true,
+        ArialBold = true,
+        Gotham = true,
+        GothamMedium = true,
+        GothamBold = true,
+        GothamBlack = true,
+        GothamSemibold = true,
+    }
 
-        Info = Library:Validate(Info, Templates.Viewport)
-
-        local Groupbox = self
-        local Container = Groupbox.Container
-
-        local Dragging, Pinching = false, false
-        local LastMousePos, LastPinchDist = nil, 0
-
-        local ViewportObject = Info.Object
-        if Info.Clone and typeof(Info.Object) == "Instance" then
-            if Info.Object.Archivable then
-                ViewportObject = ViewportObject:Clone()
-            else
-                Info.Object.Archivable = true
-                ViewportObject = ViewportObject:Clone()
-                Info.Object.Archivable = false
-            end
+    for _, EnumItem in Enum.Font:GetEnumItems() do
+        if ExcludedFonts[EnumItem.Name] then
+            continue
         end
 
-        local Viewport = {
-            Connections = {},
-            Destroyed = false,
-
-            Object = ViewportObject :: PVInstance,
-            Camera = if not Info.Camera then Instance.new("Camera") else Info.Camera,
-            Interactive = Info.Interactive,
-            AutoFocus = Info.AutoFocus,
-            Visible = Info.Visible,
-            Type = "Viewport",
-        }
-
-        assert(
-            typeof(Viewport.Object) == "Instance" and (Viewport.Object:IsA("BasePart") or Viewport.Object:IsA("Model")),
-            "Instance must be a BasePart or Model."
-        )
-
-        assert(
-            typeof(Viewport.Camera) == "Instance" and Viewport.Camera:IsA("Camera"),
-            "Camera must be a valid Camera instance."
-        )
-
-        local function GetModelSize(model)
-            if model:IsA("BasePart") then
-                return model.Size
-            end
-
-            return select(2, model:GetBoundingBox())
+        local Success, LoadedFont = pcall(Font.fromEnum, EnumItem)
+        if Success and LoadedFont then
+            Library.Fonts[EnumItem.Name] = LoadedFont
         end
-
-        local function FocusCamera()
-            local ModelSize = GetModelSize(Viewport.Object)
-            local MaxExtent = math.max(ModelSize.X, ModelSize.Y, ModelSize.Z)
-            local CameraDistance = MaxExtent * 2
-            local ModelPosition = (Viewport.Object :: PVInstance):GetPivot().Position
-
-            Viewport.Camera.CFrame = CFrame.new(ModelPosition + Vector3.new(0, MaxExtent / 2, CameraDistance), ModelPosition)
-        end
-
-        local function GetPivotPosition()
-            return (Viewport.Object :: PVInstance):GetPivot().Position
-        end
-
-        local function OrbitCamera(Yaw: number, Pitch: number)
-            local Position = GetPivotPosition()
-            local Camera = Viewport.Camera
-
-            local RotationY = CFrame.fromAxisAngle(Vector3.new(0, 1, 0), Yaw)
-            Camera.CFrame = CFrame.new(Position) * RotationY * CFrame.new(-Position) * Camera.CFrame
-
-            local RotationX = CFrame.fromAxisAngle(Camera.CFrame.RightVector, Pitch)
-            local PitchedCFrame = CFrame.new(Position) * RotationX * CFrame.new(-Position) * Camera.CFrame
-
-            if PitchedCFrame.UpVector.Y > 0.1 then
-                Camera.CFrame = PitchedCFrame
-            end
-        end
-
-        local function ZoomCamera(Amount: number)
-            Viewport.Camera.CFrame += Viewport.Camera.CFrame.LookVector * Amount
-        end
-
-        local Holder = New("Frame", {
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, Info.Height),
-            Visible = Viewport.Visible,
-            Parent = Container,
-        })
-
-        local Box = New("Frame", {
-            AnchorPoint = Vector2.new(0, 1),
-            BackgroundColor3 = "MainColor",
-            BorderColor3 = "OutlineColor",
-            BorderSizePixel = 1,
-            Position = UDim2.fromScale(0, 1),
-            Size = UDim2.fromScale(1, 1),
-            Parent = Holder,
-        })
-
-        New("UIPadding", {
-            PaddingBottom = UDim.new(0, 3),
-            PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8),
-            PaddingTop = UDim.new(0, 4),
-            Parent = Box,
-        })
-
-        local ViewportFrame = New("ViewportFrame", {
-            BackgroundTransparency = 1,
-            Size = UDim2.fromScale(1, 1),
-            Parent = Box,
-            CurrentCamera = Viewport.Camera,
-            Active = Viewport.Interactive,
-        })
-
-        table.insert(Viewport.Connections, ViewportFrame.MouseEnter:Connect(function()
-            if not Viewport.Interactive then
-                return
-            end
-
-            for _, Side in Groupbox.Tab.Sides do
-                Side.ScrollingEnabled = false
-            end
-        end))
-
-        table.insert(Viewport.Connections, ViewportFrame.MouseLeave:Connect(function()
-            if not Viewport.Interactive then
-                return
-            end
-
-            for _, Side in Groupbox.Tab.Sides do
-                Side.ScrollingEnabled = true
-            end
-        end))
-
-        table.insert(Viewport.Connections, ViewportFrame.InputBegan:Connect(function(input)
-            if not Viewport.Interactive then
-                return
-            end
-
-            if input.UserInputType == Enum.UserInputType.MouseButton2 or (input.UserInputType == Enum.UserInputType.Touch and not Pinching) then
-                Dragging = true
-                LastMousePos = input.Position
-            end
-        end))
-
-        table.insert(Viewport.Connections, UserInputService.InputEnded:Connect(function(input)
-            if Library.Unloaded then
-                return
-            end
-
-            if not Viewport.Interactive then
-                return
-            end
-
-            if input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch then
-                Dragging = false
-            end
-        end))
-
-        table.insert(Viewport.Connections, UserInputService.InputChanged:Connect(function(input)
-            if Library.Unloaded then
-                return
-            end
-
-            if not Viewport.Interactive or not Dragging or Pinching then
-                return
-            end
-
-            if
-                input.UserInputType == Enum.UserInputType.MouseMovement
-                or input.UserInputType == Enum.UserInputType.Touch
-            then
-                local MouseDelta = input.Position - LastMousePos
-                LastMousePos = input.Position
-
-                OrbitCamera(-MouseDelta.X * 0.01, -MouseDelta.Y * 0.01)
-            end
-        end))
-
-        table.insert(Viewport.Connections, ViewportFrame.InputChanged:Connect(function(input)
-            if not Viewport.Interactive then
-                return
-            end
-
-            if input.UserInputType == Enum.UserInputType.MouseWheel then
-                ZoomCamera(input.Position.Z * 2)
-            end
-        end))
-
-        table.insert(Viewport.Connections, UserInputService.TouchPinch:Connect(function(touchPositions, _, _, state)
-            if Library.Unloaded then
-                return
-            end
-
-            if not Viewport.Interactive or not Library:MouseIsOverFrame(ViewportFrame, touchPositions[1]) then
-                return
-            end
-
-            if state == Enum.UserInputState.Begin then
-                Pinching = true
-                Dragging = false
-                LastPinchDist = (touchPositions[1] - touchPositions[2]).Magnitude
-            elseif state == Enum.UserInputState.Change then
-                local currentDist = (touchPositions[1] - touchPositions[2]).Magnitude
-                local delta = (currentDist - LastPinchDist) * 0.1
-                LastPinchDist = currentDist
-                ZoomCamera(delta)
-            elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
-                Pinching = false
-            end
-        end))
-
-        ;(Viewport.Object :: PVInstance).Parent = ViewportFrame
-        if Viewport.AutoFocus then
-            FocusCamera()
-        end
-
-        function Viewport:SetObject(Object: Instance, Clone: boolean?)
-            assert(Object, "Object cannot be nil.")
-
-            if Clone then
-                Object = Object:Clone()
-            end
-
-            if Viewport.Object then
-                Viewport.Object:Destroy()
-            end
-
-            Viewport.Object = Object
-            ;(Viewport.Object :: PVInstance).Parent = ViewportFrame
-
-            QueueResize(Groupbox)
-        end
-
-        function Viewport:SetHeight(Height: number)
-            assert(Height > 0, "Height must be greater than 0.")
-
-            Holder.Size = UDim2.new(1, 0, 0, Height)
-            QueueResize(Groupbox)
-        end
-
-        function Viewport:Focus()
-            if not Viewport.Object then
-                return
-            end
-
-            FocusCamera()
-        end
-
-        function Viewport:SetCamera(Camera: Instance)
-            assert(
-                Camera and typeof(Camera) == "Instance" and Camera:IsA("Camera"),
-                "Camera must be a valid Camera instance."
-            )
-
-            Viewport.Camera = Camera
-            ViewportFrame.CurrentCamera = Camera
-        end
-
-        function Viewport:SetCameraCFrame(NewCFrame: CFrame)
-            assert(typeof(NewCFrame) == "CFrame", "CFrame must be a valid CFrame.")
-
-            Viewport.Camera.CFrame = NewCFrame
-        end
-
-        function Viewport:GetCameraCFrame(): CFrame
-            return Viewport.Camera.CFrame
-        end
-
-        function Viewport:Rotate(Yaw: number, Pitch: number?)
-            if not Viewport.Object then
-                return
-            end
-
-            OrbitCamera(math.rad(Yaw or 0), math.rad(Pitch or 0))
-        end
-
-        function Viewport:Zoom(Amount: number)
-            assert(typeof(Amount) == "number", "Amount must be a number.")
-
-            ZoomCamera(Amount)
-        end
-
-        function Viewport:LookAt(Target: Vector3?)
-            if not Target and not Viewport.Object then
-                return
-            end
-
-            Viewport.Camera.CFrame = CFrame.lookAt(Viewport.Camera.CFrame.Position, Target or GetPivotPosition())
-        end
-
-        function Viewport:SetDistance(Distance: number)
-            assert(typeof(Distance) == "number" and Distance > 0, "Distance must be greater than 0.")
-            if not Viewport.Object then
-                return
-            end
-
-            local Position = GetPivotPosition()
-            local Offset = Viewport.Camera.CFrame.Position - Position
-            local Direction = Offset.Magnitude > 0 and Offset.Unit or -Viewport.Camera.CFrame.LookVector
-
-            Viewport.Camera.CFrame = CFrame.lookAt(Position + Direction * Distance, Position)
-        end
-
-        function Viewport:GetDistance(): number
-            if not Viewport.Object then
-                return 0
-            end
-
-            return (Viewport.Camera.CFrame.Position - GetPivotPosition()).Magnitude
-        end
-
-        function Viewport:SetFieldOfView(FieldOfView: number)
-            assert(typeof(FieldOfView) == "number", "FieldOfView must be a number.")
-
-            Viewport.Camera.FieldOfView = math.clamp(FieldOfView, 1, 120)
-        end
-
-        function Viewport:SetInteractive(Interactive: boolean)
-            Viewport.Interactive = Interactive
-            ViewportFrame.Active = Interactive
-        end
-
-        function Viewport:SetVisible(Visible: boolean)
-            Viewport.Visible = Visible
-
-            Holder.Visible = Viewport.Visible
-            QueueResize(Groupbox)
-        end
-
-        QueueResize(Groupbox)
-
-        Viewport.Holder = Holder
-        table.insert(Groupbox.Elements, Viewport)
-
-        Options[Idx] = Viewport
-
-        function Viewport:Destroy()
-            Viewport.Destroyed = true
-
-            if Viewport.Connections then
-                for _, Connection in Viewport.Connections do
-                    Connection:Disconnect()
-                end
-            end
-
-            if Holder then
-                Holder:Destroy()
-            end
-
-            local ElemIdx = table.find(Groupbox.Elements, Viewport)
-            if ElemIdx then
-                table.remove(Groupbox.Elements, ElemIdx)
-            end
-
-            QueueResize(Groupbox)
-            Options[Idx] = nil
-        end
-
-        return Viewport
     end
 
-    function Funcs:AddImage(Idx, Info)
-        if self.Destroyed then return nil end
+    local ExtraNamedFonts = {
+        { "Montserrat", "Montserrat" },
+        { "MontserratBold", "Montserrat", Enum.FontWeight.Bold },
+        { "BuilderMono", "BuilderMono" },
+        { "BuilderExtended", "BuilderExtended" },
+        { "Arimo", "Arimo" },
+        { "Inconsolata", "Inconsolata" },
+        { "ComicNeueAngular", "ComicNeueAngular" },
+    }
 
-        Info = Library:Validate(Info, Templates.Image)
-
-        local Groupbox = self
-        local Container = Groupbox.Container
-
-        local Image = {
-            Connections = {},
-            Destroyed = false,
-
-            Image = Info.Image,
-            Color = Info.Color,
-            RectOffset = Info.RectOffset,
-            RectSize = Info.RectSize,
-            Height = Info.Height,
-            ScaleType = Info.ScaleType,
-            Transparency = Info.Transparency,
-            BackgroundTransparency = Info.BackgroundTransparency,
-
-            Visible = Info.Visible,
-            Type = "Image",
-        }
-
-        local Holder = New("Frame", {
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, Info.Height),
-            Visible = Image.Visible,
-            Parent = Container,
-        })
-
-        local Box = New("Frame", {
-            AnchorPoint = Vector2.new(0, 1),
-            BackgroundColor3 = "MainColor",
-            BackgroundTransparency = Image.BackgroundTransparency,
-            ClipsDescendants = true,
-            Position = UDim2.fromScale(0, 1),
-            Size = UDim2.fromScale(1, 1),
-            Parent = Holder,
-        })
-        table.insert(
-            Library.Corners,
-            New("UICorner", {
-                CornerRadius = UDim.new(0, Library.CornerRadius / 2),
-                Parent = Box,
-            })
-        )
-        New("UIStroke", {
-            Color = "OutlineColor",
-            Parent = Box,
-        })
-
-        New("UIPadding", {
-            PaddingBottom = UDim.new(0, 3),
-            PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8),
-            PaddingTop = UDim.new(0, 4),
-            Parent = Box,
-        })
-
-        local Icon = Library:GetCustomIcon(Image.Image)
-        assert(Icon, "Image must be a valid Roblox asset or a valid URL or a valid lucide icon.")
-
-        local ImageLabel = New("ImageLabel", {
-            BackgroundTransparency = 1,
-            Size = UDim2.fromScale(1, 1),
-            ImageTransparency = Image.Transparency,
-            ImageColor3 = Image.Color,
-            ScaleType = Image.ScaleType,
-            Parent = Box,
-        })
-        FillInstance(ImageContent(Icon), ImageLabel)
-
-        function Image:SetHeight(Height: number)
-            assert(Height > 0, "Height must be greater than 0.")
-
-            Image.Height = Height
-            Holder.Size = UDim2.new(1, 0, 0, Height)
-            QueueResize(Groupbox)
+    for _, Entry in ExtraNamedFonts do
+        local Success, LoadedFont = pcall(Font.fromName, Entry[2], Entry[3])
+        if Success and LoadedFont then
+            Library.Fonts[Entry[1]] = LoadedFont
         end
-
-        function Image:SetImage(NewImage: string)
-            assert(typeof(NewImage) == "string", "Image must be a string.")
-
-            local Icon = Library:GetCustomIcon(NewImage)
-            assert(Icon, "Image must be a valid Roblox asset or a valid URL or a valid lucide icon.")
-
-            Image.RectOffset = Icon.ImageRectOffset
-            Image.RectSize = Icon.ImageRectSize
-
-            FillInstance(ImageContent(Icon), ImageLabel)
-            Image.Image = Icon.Url
-        end
-
-        function Image:SetColor(Color: Color3)
-            assert(typeof(Color) == "Color3", "Color must be a Color3 value.")
-
-            ImageLabel.ImageColor3 = Color
-            Image.Color = Color
-        end
-
-        function Image:SetRectOffset(RectOffset: Vector2)
-            assert(typeof(RectOffset) == "Vector2", "RectOffset must be a Vector2 value.")
-
-            ImageLabel.ImageRectOffset = RectOffset
-            Image.RectOffset = RectOffset
-        end
-
-        function Image:SetRectSize(RectSize: Vector2)
-            assert(typeof(RectSize) == "Vector2", "RectSize must be a Vector2 value.")
-
-            ImageLabel.ImageRectSize = RectSize
-            Image.RectSize = RectSize
-        end
-
-        function Image:SetScaleType(ScaleType: Enum.ScaleType)
-            assert(
-                typeof(ScaleType) == "EnumItem" and ScaleType:IsA("ScaleType"),
-                "ScaleType must be a valid Enum.ScaleType."
-            )
-
-            ImageLabel.ScaleType = ScaleType
-            Image.ScaleType = ScaleType
-        end
-
-        function Image:SetTransparency(Transparency: number)
-            assert(typeof(Transparency) == "number", "Transparency must be a number between 0 and 1.")
-            assert(Transparency >= 0 and Transparency <= 1, "Transparency must be between 0 and 1.")
-
-            ImageLabel.ImageTransparency = Transparency
-            Image.Transparency = Transparency
-        end
-
-        function Image:SetVisible(Visible: boolean)
-            Image.Visible = Visible
-
-            Holder.Visible = Image.Visible
-            QueueResize(Groupbox)
-        end
-
-        QueueResize(Groupbox)
-
-        Image.Holder = Holder
-        table.insert(Groupbox.Elements, Image)
-
-        Options[Idx] = Image
-
-        function Image:Destroy()
-            Image.Destroyed = true
-
-            if Holder then
-                Holder:Destroy()
-            end
-
-            local ElemIdx = table.find(Groupbox.Elements, Image)
-            if ElemIdx then
-                table.remove(Groupbox.Elements, ElemIdx)
-            end
-
-            QueueResize(Groupbox)
-            Options[Idx] = nil
-        end
-
-        return Image
     end
 
-    function Funcs:AddVideo(Idx, Info)
-        if self.Destroyed then return nil end
+    local CustomCloudFonts = {
+        Inter = 12187365364,
+        Poppins = 11702779409,
+        OpenSans = 11598121416,
+        WorkSans = 12187373327,
+        Rubik = 12187365977,
+        Quicksand = 12187371324,
+        Rajdhani = 12187375422,
+        Raleway = 11702779240,
+        NotoSans = 12187607116,
+        PTSans = 12187606934,
+        Prompt = 12187607287,
+        RobotoSlab = 12187368625,
+    }
 
-        Info = Library:Validate(Info, Templates.Video)
-
-        local Groupbox = self
-        local Container = Groupbox.Container
-
-        local Video = {
-            Connections = {},
-            Destroyed = false,
-
-            Video = Info.Video,
-            Looped = Info.Looped,
-            Playing = Info.Playing,
-            Volume = Info.Volume,
-            Height = Info.Height,
-            Visible = Info.Visible,
-
-            Type = "Video",
-        }
-
-        local Holder = New("Frame", {
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, Info.Height),
-            Visible = Video.Visible,
-            Parent = Container,
-        })
-
-        local Box = New("Frame", {
-            AnchorPoint = Vector2.new(0, 1),
-            BackgroundColor3 = "MainColor",
-            BorderColor3 = "OutlineColor",
-            BorderSizePixel = 1,
-            Position = UDim2.fromScale(0, 1),
-            Size = UDim2.fromScale(1, 1),
-            Parent = Holder,
-        })
-
-        New("UIPadding", {
-            PaddingBottom = UDim.new(0, 3),
-            PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8),
-            PaddingTop = UDim.new(0, 4),
-            Parent = Box,
-        })
-
-        local VideoFrameInstance = New("VideoFrame", {
-            BackgroundTransparency = 1,
-            Size = UDim2.fromScale(1, 1),
-            Video = Video.Video,
-            Looped = Video.Looped,
-            Volume = Video.Volume,
-            Parent = Box,
-        })
-
-        VideoFrameInstance.Playing = Video.Playing
-
-        function Video:SetHeight(Height: number)
-            assert(Height > 0, "Height must be greater than 0.")
-
-            Video.Height = Height
-            Holder.Size = UDim2.new(1, 0, 0, Height)
-            QueueResize(Groupbox)
+    for Name, FontId in CustomCloudFonts do
+        local Success, LoadedFont = pcall(function()
+            return Font.fromId(FontId)
+        end)
+        if Success and LoadedFont then
+            Library.Fonts[Name] = LoadedFont
         end
-
-        function Video:SetVideo(NewVideo: string)
-            assert(typeof(NewVideo) == "string", "Video must be a string.")
-
-            VideoFrameInstance.Video = NewVideo
-            Video.Video = NewVideo
-        end
-
-        function Video:SetLooped(Looped: boolean)
-            assert(typeof(Looped) == "boolean", "Looped must be a boolean.")
-
-            VideoFrameInstance.Looped = Looped
-            Video.Looped = Looped
-        end
-
-        function Video:SetVolume(Volume: number)
-            assert(typeof(Volume) == "number", "Volume must be a number between 0 and 10.")
-
-            VideoFrameInstance.Volume = Volume
-            Video.Volume = Volume
-        end
-
-        function Video:SetPlaying(Playing: boolean)
-            assert(typeof(Playing) == "boolean", "Playing must be a boolean.")
-
-            VideoFrameInstance.Playing = Playing
-            Video.Playing = Playing
-        end
-
-        function Video:Play()
-            VideoFrameInstance.Playing = true
-            Video.Playing = true
-        end
-
-        function Video:Pause()
-            VideoFrameInstance.Playing = false
-            Video.Playing = false
-        end
-
-        function Video:SetVisible(Visible: boolean)
-            Video.Visible = Visible
-
-            Holder.Visible = Video.Visible
-            QueueResize(Groupbox)
-        end
-
-        QueueResize(Groupbox)
-
-        Video.Holder = Holder
-        Video.VideoFrame = VideoFrameInstance
-        table.insert(Groupbox.Elements, Video)
-
-        Options[Idx] = Video
-
-        function Video:Destroy()
-            Video.Destroyed = true
-
-            if Video.Connections then
-                for _, Connection in Video.Connections do
-                    Connection:Disconnect()
-                end
-            end
-
-            if Holder then
-                Holder:Destroy()
-            end
-
-            local ElemIdx = table.find(Groupbox.Elements, Video)
-            if ElemIdx then
-                table.remove(Groupbox.Elements, ElemIdx)
-            end
-
-            QueueResize(Groupbox)
-            Options[Idx] = nil
-        end
-
-        return Video
-    end
-
-    function Funcs:AddUIPassthrough(Idx, Info)
-        if self.Destroyed then return nil end
-
-        Info = Library:Validate(Info, Templates.UIPassthrough)
-
-        local Groupbox = self
-        local Container = Groupbox.Container
-
-        assert(Info.Instance, "Instance must be provided.")
-        assert(
-            typeof(Info.Instance) == "Instance" and Info.Instance:IsA("GuiBase2d"),
-            "Instance must inherit from GuiBase2d."
-        )
-        assert(typeof(Info.Height) == "number" and Info.Height > 0, "Height must be a number greater than 0.")
-
-        local Passthrough = {
-            Connections = {},
-            Destroyed = false,
-
-            Instance = Info.Instance,
-            Height = Info.Height,
-            Visible = Info.Visible,
-
-            Type = "UIPassthrough",
-        }
-
-        local Holder = New("Frame", {
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, Info.Height),
-            Visible = Passthrough.Visible,
-            Parent = Container,
-        })
-
-        Passthrough.Instance.Parent = Holder
-
-        QueueResize(Groupbox)
-
-        function Passthrough:SetHeight(Height: number)
-            assert(typeof(Height) == "number" and Height > 0, "Height must be a number greater than 0.")
-
-            Passthrough.Height = Height
-            Holder.Size = UDim2.new(1, 0, 0, Height)
-            QueueResize(Groupbox)
-        end
-
-        function Passthrough:SetInstance(Instance: Instance)
-            assert(Instance, "Instance must be provided.")
-            assert(
-                typeof(Instance) == "Instance" and Instance:IsA("GuiBase2d"),
-                "Instance must inherit from GuiBase2d."
-            )
-
-            if Passthrough.Instance then
-                Passthrough.Instance.Parent = nil
-            end
-
-            Passthrough.Instance = Instance
-            Passthrough.Instance.Parent = Holder
-        end
-
-        function Passthrough:SetVisible(Visible: boolean)
-            Passthrough.Visible = Visible
-
-            Holder.Visible = Passthrough.Visible
-            QueueResize(Groupbox)
-        end
-
-        Passthrough.Holder = Holder
-        table.insert(Groupbox.Elements, Passthrough)
-
-        Options[Idx] = Passthrough
-
-        function Passthrough:Destroy()
-            Passthrough.Destroyed = true
-
-            if Passthrough.Connections then
-                for _, Connection in Passthrough.Connections do
-                    Connection:Disconnect()
-                end
-            end
-
-            if Holder then
-                Holder:Destroy()
-            end
-
-            local ElemIdx = table.find(Groupbox.Elements, Passthrough)
-            if ElemIdx then
-                table.remove(Groupbox.Elements, ElemIdx)
-            end
-
-            QueueResize(Groupbox)
-            Options[Idx] = nil
-        end
-
-        return Passthrough
-    end
-
-    function Funcs:AddDependencyBox()
-        if self.Destroyed then return nil end
-
-        local Groupbox = self
-        local Container = Groupbox.Container
-
-        local DepboxContainer
-        local DepboxList
-
-        do
-            DepboxContainer = New("Frame", {
-                BackgroundTransparency = 1,
-                Size = UDim2.fromScale(1, 1),
-                Visible = false,
-                Parent = Container,
-            })
-
-            DepboxList = New("UIListLayout", {
-                Padding = UDim.new(0, 8),
-                Parent = DepboxContainer,
-            })
-        end
-
-        local Depbox = {
-            Connections = {},
-            Destroyed = false,
-
-            Visible = false,
-            Dependencies = {},
-
-            Holder = DepboxContainer,
-            Container = DepboxContainer,
-
-            Elements = {},
-            DependencyBoxes = {}
-        }
-
-        function Depbox:Resize()
-            DepboxContainer.Size = UDim2.new(1, 0, 0, DepboxList.AbsoluteContentSize.Y / Library.DPIScale)
-            QueueResize(Groupbox)
-        end
-
-        function Depbox:Update(CancelSearch)
-            for _, Dependency in Depbox.Dependencies do
-                local Element = Dependency[1]
-                local Value = Dependency[2]
-
-                if Element.Disabled then
-                    DepboxContainer.Visible = false
-                    Depbox.Visible = false
-                    return
-                end
-
-                if Element.Type == "Toggle" and Element.Value ~= Value then
-                    DepboxContainer.Visible = false
-                    Depbox.Visible = false
-                    return
-                elseif Element.Type == "Dropdown" then
-                    if typeof(Element.Value) == "table" then
-                        if not Element.Value[Value] then
-                            DepboxContainer.Visible = false
-                            Depbox.Visible = false
-                            return
-                        end
-                    else
-                        if Element.Value ~= Value then
-                            DepboxContainer.Visible = false
-                            Depbox.Visible = false
-                            return
-                        end
-                    end
-                end
-            end
-
-            Depbox.Visible = true
-            DepboxContainer.Visible = true
-            if not Library.Searching then
-                QueueResize(Depbox)
-            elseif not CancelSearch then
-                QueueSearchUpdate()
-            end
-        end
-
-        table.insert(Depbox.Connections, DepboxList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-            if not Depbox.Visible then
-                return
-            end
-
-            QueueResize(Depbox)
-        end))
-
-        function Depbox:SetupDependencies(Dependencies)
-            for _, Dependency in Dependencies do
-                assert(typeof(Dependency) == "table", "Dependency should be a table.")
-                assert(Dependency[1] ~= nil, "Dependency is missing element.")
-                assert(Dependency[2] ~= nil, "Dependency is missing expected value.")
-            end
-
-            Depbox.Dependencies = Dependencies
-            Depbox:Update()
-        end
-
-        table.insert(Depbox.Connections, DepboxContainer:GetPropertyChangedSignal("Visible"):Connect(function()
-            QueueResize(Depbox)
-        end))
-
-        setmetatable(Depbox, BaseGroupbox)
-
-        table.insert(Groupbox.DependencyBoxes, Depbox)
-        table.insert(Library.DependencyBoxes, Depbox)
-
-        function Depbox:Destroy()
-            Depbox.Destroyed = true
-
-            if Depbox.Connections then
-                for _, Connection in Depbox.Connections do
-                    Connection:Disconnect()
-                end
-            end
-
-            for _, Element in Depbox.Elements do
-                if Element.Destroy then
-                    Element:Destroy()
-                end
-            end
-
-            for _, SubDepbox in Depbox.DependencyBoxes do
-                if SubDepbox.Destroy then
-                    SubDepbox:Destroy()
-                end
-            end
-
-            if DepboxContainer then
-                DepboxContainer:Destroy()
-            end
-
-            local ElemIdx = table.find(Groupbox.DependencyBoxes, Depbox)
-            if ElemIdx then
-                table.remove(Groupbox.DependencyBoxes, ElemIdx)
-            end
-
-            local LibIdx = table.find(Library.DependencyBoxes, Depbox)
-            if LibIdx then
-                table.remove(Library.DependencyBoxes, LibIdx)
-            end
-        end
-
-        return Depbox
-    end
-
-    function Funcs:AddDependencyGroupbox()
-        if self.Destroyed then return nil end
-
-        local Groupbox = self
-        local Tab = Groupbox.Tab
-        local BoxHolder = Groupbox.BoxHolder
-
-        local DepGroupboxContainer
-        local DepGroupboxList
-
-        do
-            DepGroupboxContainer = New("Frame", {
-                BackgroundColor3 = "BackgroundColor",
-                Size = UDim2.fromScale(1, 0),
-                Visible = false,
-                Parent = BoxHolder,
-            })
-            table.insert(
-                Library.Corners,
-                New("UICorner", {
-                    CornerRadius = UDim.new(0, Library.CornerRadius),
-                    Parent = DepGroupboxContainer,
-                })
-            )
-            Library:AddOutline(DepGroupboxContainer)
-
-            DepGroupboxList = New("UIListLayout", {
-                Padding = UDim.new(0, 8),
-                Parent = DepGroupboxContainer,
-            })
-            New("UIPadding", {
-                PaddingBottom = UDim.new(0, 7),
-                PaddingLeft = UDim.new(0, 7),
-                PaddingRight = UDim.new(0, 7),
-                PaddingTop = UDim.new(0, 7),
-                Parent = DepGroupboxContainer,
-            })
-        end
-
-        local DepGroupbox = {
-            Connections = {},
-            Destroyed = false,
-
-            Visible = false,
-            Dependencies = {},
-
-            BoxHolder = BoxHolder,
-            Holder = DepGroupboxContainer,
-            Container = DepGroupboxContainer,
-
-            Tab = Tab,
-            Elements = {},
-            DependencyBoxes = {},
-        }
-
-        function DepGroupbox:Resize()
-            DepGroupboxContainer.Size = UDim2.new(1, 0, 0, (DepGroupboxList.AbsoluteContentSize.Y / Library.DPIScale) + 18)
-            if Groupbox.RefreshBoxHolderLayout then
-                Groupbox.RefreshBoxHolderLayout()
-            end
-        end
-
-        function DepGroupbox:Update(CancelSearch)
-            for _, Dependency in DepGroupbox.Dependencies do
-                local Element = Dependency[1]
-                local Value = Dependency[2]
-
-                if Element.Disabled then
-                    DepGroupboxContainer.Visible = false
-                    DepGroupbox.Visible = false
-                    return
-                end
-
-                if Element.Type == "Toggle" and Element.Value ~= Value then
-                    DepGroupboxContainer.Visible = false
-                    DepGroupbox.Visible = false
-                    return
-                elseif Element.Type == "Dropdown" then
-                    if typeof(Element.Value) == "table" then
-                        if not Element.Value[Value] then
-                            DepGroupboxContainer.Visible = false
-                            DepGroupbox.Visible = false
-                            return
-                        end
-                    else
-                        if Element.Value ~= Value then
-                            DepGroupboxContainer.Visible = false
-                            DepGroupbox.Visible = false
-                            return
-                        end
-                    end
-                end
-            end
-
-            DepGroupbox.Visible = true
-            if not Library.Searching then
-                DepGroupboxContainer.Visible = true
-                DepGroupbox:Resize()
-            elseif not CancelSearch then
-                QueueSearchUpdate()
-            end
-        end
-
-        function DepGroupbox:SetupDependencies(Dependencies)
-            for _, Dependency in Dependencies do
-                assert(typeof(Dependency) == "table", "Dependency should be a table.")
-                assert(Dependency[1] ~= nil, "Dependency is missing element.")
-                assert(Dependency[2] ~= nil, "Dependency is missing expected value.")
-            end
-
-            DepGroupbox.Dependencies = Dependencies
-            DepGroupbox:Update()
-        end
-
-        setmetatable(DepGroupbox, BaseGroupbox)
-
-        table.insert(Tab.DependencyGroupboxes, DepGroupbox)
-        table.insert(Library.DependencyBoxes, DepGroupbox :: any)
-
-        function DepGroupbox:Destroy()
-            DepGroupbox.Destroyed = true
-
-            if DepGroupbox.Connections then
-                for _, Connection in DepGroupbox.Connections do
-                    Connection:Disconnect()
-                end
-            end
-
-            for _, Element in DepGroupbox.Elements do
-                if Element.Destroy then
-                    Element:Destroy()
-                end
-            end
-
-            for _, SubDepbox in DepGroupbox.DependencyBoxes do
-                if SubDepbox.Destroy then
-                    SubDepbox:Destroy()
-                end
-            end
-
-            if DepGroupboxContainer then
-                DepGroupboxContainer:Destroy()
-            end
-
-            local ElemIdx = table.find(Tab.DependencyGroupboxes, DepGroupbox)
-            if ElemIdx then
-                table.remove(Tab.DependencyGroupboxes, ElemIdx)
-            end
-
-            local LibIdx = table.find(Library.DependencyBoxes, DepGroupbox)
-            if LibIdx then
-                table.remove(Library.DependencyBoxes, LibIdx)
-            end
-        end
-
-        return DepGroupbox
-    end
-
-    BaseGroupbox.__index = Funcs
-    BaseGroupbox.__namecall = function(_, Key, ...)
-        return Funcs[Key](...)
     end
 end
 
-function Library:SetFont(FontFace)
-    if typeof(FontFace) == "EnumItem" then
-        FontFace = Font.fromEnum(FontFace :: any)
+function Library:GetFontList(): { string }
+    local List = {}
+    for Name in Library.Fonts do
+        table.insert(List, Name)
+    end
+    table.sort(List)
+    return List
+end
+
+local function ResolveFont(FontFace): Font?
+    if typeof(FontFace) == "string" then
+        if Library.Fonts[FontFace] then
+            return Library.Fonts[FontFace]
+        end
+
+        local OkEnum, EnumItem = pcall(function()
+            return Enum.Font[FontFace]
+        end)
+        if OkEnum and EnumItem then
+            local OkFont, Loaded = pcall(Font.fromEnum, EnumItem)
+            if OkFont and Loaded then
+                return Loaded
+            end
+        end
+
+        local OkName, NamedFont = pcall(Font.fromName, FontFace)
+        if OkName and NamedFont then
+            return NamedFont
+        end
+
+        return nil
+    elseif typeof(FontFace) == "EnumItem" then
+        local OkFont, Loaded = pcall(Font.fromEnum, FontFace :: any)
+        if OkFont and Loaded then
+            return Loaded
+        end
+
+        return nil
+    elseif typeof(FontFace) == "Font" then
+        return FontFace
     end
 
-    Library.Scheme.Font = FontFace
+    return nil
+end
+
+function Library:SetFont(FontFace)
+    local Resolved = ResolveFont(FontFace)
+    if not Resolved then
+        return
+    end
+
+    Library.Scheme.Font = Resolved
     Library:UpdateColorsUsingRegistry()
 
     for _, Label in Labels do
@@ -11332,6 +10845,16 @@ function Library:SetFont(FontFace)
             Label:Display()
             Label.Parent:Resize()
         end
+    end
+
+    for _, Option in Options do
+        if Option.Type == "Dropdown" and Option.ClearTextWidthCache then
+            Option:ClearTextWidthCache()
+        end
+    end
+
+    for _, Notification in Library.Notifications do
+        Notification:Resize()
     end
 
     if Library.Window and Library.Window.RefreshTitleSize then
@@ -11816,9 +11339,7 @@ function Library:CreateWindow(WindowInfo)
         math.clamp(WindowInfo.Size.X.Offset, Library.MinSize.X, MaxX),
         math.clamp(WindowInfo.Size.Y.Offset, Library.MinSize.Y, MaxY)
     )
-    if typeof(WindowInfo.Font) == "EnumItem" then
-        WindowInfo.Font = Font.fromEnum(WindowInfo.Font :: any)
-    end
+    WindowInfo.Font = ResolveFont(WindowInfo.Font) or Library.Scheme.Font
     WindowInfo.CornerRadius = math.min(WindowInfo.CornerRadius, 20)
 
     local TabButtonsStyle = WindowInfo.TabButtonsStyle
@@ -11869,6 +11390,7 @@ function Library:CreateWindow(WindowInfo)
     local Container
     local BackgroundImage
     local HasBackgroundImage = false
+    local UpdateBackgroundImage
     local BottomBackground
     local BottomBackgroundCorner
     local FooterLabel
@@ -12178,7 +11700,7 @@ function Library:CreateWindow(WindowInfo)
             })
         )
 
-        Library:GiveSignal(RunService.RenderStepped:Connect(function()
+        UpdateBackgroundImage = function()
             if not (BackgroundImage and MainFrame) then
                 return
             end
@@ -12198,7 +11720,11 @@ function Library:CreateWindow(WindowInfo)
                 MainFrame.AbsoluteSize.X,
                 MainFrame.AbsoluteSize.Y
             )
-        end))
+        end
+
+        Library:GiveSignal(MainFrame:GetPropertyChangedSignal("AbsolutePosition"):Connect(UpdateBackgroundImage))
+        Library:GiveSignal(MainFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(UpdateBackgroundImage))
+        Library:GiveSignal(MainFrame:GetPropertyChangedSignal("Visible"):Connect(UpdateBackgroundImage))
 
         if WindowInfo.Center then
             MainFrame.Position = UDim2.new(0.5, -MainFrame.Size.X.Offset / 2, 0.5, -MainFrame.Size.Y.Offset / 2)
@@ -12522,6 +12048,19 @@ function Library:CreateWindow(WindowInfo)
             Parent = Container,
         })
 
+        Library.NoSearchResultsLabel = New("TextLabel", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.new(1, -20, 0, 24),
+            Text = "No results found",
+            TextSize = 15,
+            TextTransparency = 0.5,
+            Visible = false,
+            ZIndex = 5,
+            Parent = Container,
+        })
+
         Library.WindowContainer = Container
     end
 
@@ -12600,6 +12139,9 @@ function Library:CreateWindow(WindowInfo)
 
         HasBackgroundImage = ValidIcon
         WindowInfo.BackgroundImage = Image
+        if UpdateBackgroundImage then
+            UpdateBackgroundImage()
+        end
     end
 
     function Window:SetFooter(Footer: string)
@@ -16689,8 +16231,8 @@ Library:GiveSignal(Teams.ChildRemoved:Connect(OnTeamChange))
 
 function Library:Unload()
     Library.Unloaded = true
+    RestoreMouseIcon()
 
-    --// Disconnect connections
     for Index = #Library.Signals, 1, -1 do
         local Connection = table.remove(Library.Signals, Index)
 
@@ -16699,7 +16241,6 @@ function Library:Unload()
         end
     end
 
-    --// Run Unload Callbacks
     for _ = 1, #Library.UnloadSignals do
         local Callback = table.remove(Library.UnloadSignals, 1)
 
@@ -16708,7 +16249,6 @@ function Library:Unload()
         end
     end
 
-    --// Destroy elements
     for Index = #Library.Tabs, 1, -1 do
         local Tab = table.remove(Library.Tabs, Index)
 
@@ -16737,7 +16277,6 @@ function Library:Unload()
         ScreenGui:Destroy()
     end
 
-    --// Clear tables
     table.clear(Library.Registry)
 
     table.clear(Options)
@@ -16763,12 +16302,14 @@ function Library:Unload()
     table.clear(Library.DependencyBoxes)
 
     table.clear(ActiveTabTweens)
+    table.clear(ActiveObjectTweens)
 
     Library.Toggle = function(...) end
     Library.ScreenGui = nil
     Library.Floats = nil
     Library.Overlay = nil
     Library.WindowContainer = nil
+    Library.NoSearchResultsLabel = nil
     Library.KeybindFrame = nil
     Library.KeybindContainer = nil
     Library.KeybindMenu = nil
