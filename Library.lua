@@ -2300,7 +2300,8 @@ TextBoundsParams.RichText = true
 function Library:GetTextBounds(Text: string, Font: Font, Size: number, Width: number?): (number, number)
     local Scale = Library.DPIScale
     local Camera = workspace.CurrentCamera
-    TextBoundsParams.Text = Text
+    TextBoundsParams.RichText = true
+    TextBoundsParams.Text = tostring(Text or "")
     TextBoundsParams.Font = Font
     TextBoundsParams.Size = Size * Scale
     if Width then
@@ -2309,7 +2310,17 @@ function Library:GetTextBounds(Text: string, Font: Font, Size: number, Width: nu
         TextBoundsParams.Width = (Camera and Camera.ViewportSize.X or 1920) - 32
     end
 
-    local Bounds = TextService:GetTextBoundsAsync(TextBoundsParams)
+    local Ok, Bounds = pcall(TextService.GetTextBoundsAsync, TextService, TextBoundsParams)
+    if not Ok then
+        TextBoundsParams.RichText = false
+        Ok, Bounds = pcall(TextService.GetTextBoundsAsync, TextService, TextBoundsParams)
+        TextBoundsParams.RichText = true
+    end
+
+    if not Ok or not Bounds then
+        return 0, math.ceil(Size)
+    end
+
     return math.ceil(Bounds.X / Scale), math.ceil(Bounds.Y / Scale)
 end
 
