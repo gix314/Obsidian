@@ -567,6 +567,17 @@ local Templates = {
         Disabled = false,
         Visible = true,
     },
+    PriorityList = {
+        Text = "Priority List",
+        Values = {},
+        Default = nil,
+
+        Callback = function() end,
+        Changed = function() end,
+
+        Disabled = false,
+        Visible = true,
+    },
     Viewport = {
         Object = nil,
         Camera = nil,
@@ -10718,6 +10729,661 @@ do
 
         return Dropdown
     end
+
+    local function NormalizePriorityList(Source: any, OptionsList: any): { string }
+        local Allowed = {}
+        local OrderedOptions = {}
+        if typeof(OptionsList) == "table" then
+            for _, Val in OptionsList do
+                local Str = tostring(Val)
+                if not Allowed[Str] then
+                    Allowed[Str] = true
+                    table.insert(OrderedOptions, Str)
+                end
+            end
+        end
+
+        local Result = {}
+        local Seen = {}
+        if typeof(Source) == "table" then
+            for _, Val in Source do
+                local Str = tostring(Val)
+                if Allowed[Str] and not Seen[Str] then
+                    Seen[Str] = true
+                    table.insert(Result, Str)
+                end
+            end
+        end
+
+        for _, Str in OrderedOptions do
+            if not Seen[Str] then
+                Seen[Str] = true
+                table.insert(Result, Str)
+            end
+        end
+
+        return Result
+    end
+
+    function Funcs:AddPriorityList(Idx, Info)
+        if self.Destroyed then return nil end
+
+        Info = Library:Validate(Info, Templates.PriorityList)
+
+        local Groupbox = self
+        local Container = Groupbox.Container
+
+        local InitialValues = Info.Values or {}
+        local InitialOrder = NormalizePriorityList(Info.Default, InitialValues)
+
+        local PriorityList = {
+            Connections = {},
+            Destroyed = false,
+
+            Text = typeof(Info.Text) == "string" and Info.Text or nil,
+            Values = InitialValues,
+            Value = InitialOrder,
+            Default = table.clone(InitialOrder),
+
+            Tooltip = Info.Tooltip,
+            DisabledTooltip = Info.DisabledTooltip,
+            TooltipTable = nil,
+
+            Callback = Info.Callback,
+            Changed = Info.Changed,
+
+            Disabled = Info.Disabled,
+            Visible = Info.Visible,
+
+            Addons = {},
+            Type = "PriorityList",
+            Parent = Groupbox,
+        }
+
+        local Holder = New("Frame", {
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            Visible = PriorityList.Visible,
+            Parent = Container,
+        })
+        New("UIListLayout", {
+            Padding = UDim.new(0, 4),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Parent = Holder,
+        })
+
+        local Label = New("TextLabel", {
+            BackgroundTransparency = 1,
+            LayoutOrder = 1,
+            Size = UDim2.new(1, 0, 0, 14),
+            Text = PriorityList.Text or "",
+            TextSize = 14,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Visible = PriorityList.Text ~= nil and PriorityList.Text ~= "",
+            Parent = Holder,
+        })
+
+        local HeaderButton = New("TextButton", {
+            Active = not PriorityList.Disabled,
+            BackgroundColor3 = PriorityList.Disabled and "BackgroundColor" or "MainColor",
+            LayoutOrder = 2,
+            Size = UDim2.new(1, 0, 0, 24),
+            Text = "",
+            Parent = Holder,
+        })
+        table.insert(Library.Corners, New("UICorner", {
+            CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+            Parent = HeaderButton,
+        }))
+        local HeaderStroke = New("UIStroke", {
+            Color = "OutlineColor",
+            Transparency = PriorityList.Disabled and 0.5 or 0,
+            Parent = HeaderButton,
+        })
+        New("UIPadding", {
+            PaddingLeft = UDim.new(0, 8),
+            PaddingRight = UDim.new(0, 24),
+            Parent = HeaderButton,
+        })
+
+        local SummaryLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 1),
+            Text = "",
+            TextSize = 13,
+            TextTransparency = PriorityList.Disabled and 0.8 or 0,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = HeaderButton,
+        })
+
+        local SearchBox = New("TextBox", {
+            BackgroundTransparency = 1,
+            ClearTextOnFocus = false,
+            PlaceholderText = "Search...",
+            Size = UDim2.fromScale(1, 1),
+            Text = "",
+            TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Visible = false,
+            Parent = HeaderButton,
+        })
+
+        local ArrowImage = Library:CreateIcon(ArrowIcon, {
+            AnchorPoint = Vector2.new(1, 0.5),
+            ImageColor3 = "FontColor",
+            ImageTransparency = PriorityList.Disabled and 0.8 or 0.5,
+            Position = UDim2.new(1, 18, 0.5, 0),
+            Size = UDim2.fromOffset(16, 16),
+            Parent = HeaderButton,
+        })
+
+        local ListFrame = New("Frame", {
+            BackgroundColor3 = "BackgroundColor",
+            ClipsDescendants = true,
+            LayoutOrder = 3,
+            Size = UDim2.new(1, 0, 0, 0),
+            Visible = false,
+            Parent = Holder,
+        })
+        table.insert(Library.Corners, New("UICorner", {
+            CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+            Parent = ListFrame,
+        }))
+        New("UIStroke", {
+            Color = "OutlineColor",
+            Parent = ListFrame,
+        })
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 4),
+            PaddingLeft = UDim.new(0, 4),
+            PaddingRight = UDim.new(0, 4),
+            PaddingTop = UDim.new(0, 4),
+            Parent = ListFrame,
+        })
+
+        local NoResultsLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 26),
+            Text = "No results found",
+            TextSize = 13,
+            TextTransparency = 0.5,
+            Visible = false,
+            ZIndex = 2,
+            Parent = ListFrame,
+        })
+
+        local Cards = {}
+        local IsOpen = false
+        local OpenTween = nil
+        local CardStride = 30
+        local IsDragging = false
+        local DragCard = nil
+        local DragIndex = 1
+        local DragStartY = 0
+        local DragCardStartY = 0
+        local DragMoveConn: RBXScriptConnection? = nil
+        local DragEndConn: RBXScriptConnection? = nil
+        local DragStroke: UIStroke? = nil
+
+        local function SetScrolling(Enabled: boolean)
+            if Library.ActiveTab then
+                for _, Side in Library.ActiveTab.Sides do
+                    Side.ScrollingEnabled = Enabled
+                end
+            end
+
+            if Library.ActiveLoading and Library.ActiveLoading.Sidebar then
+                Library.ActiveLoading.Sidebar.Container.ScrollingEnabled = Enabled
+            end
+        end
+
+        local function StopCardDrag(ShouldSnap: boolean?)
+            if not IsDragging then
+                return
+            end
+
+            IsDragging = false
+            if DragMoveConn then DragMoveConn:Disconnect(); DragMoveConn = nil end
+            if DragEndConn then DragEndConn:Disconnect(); DragEndConn = nil end
+            SetScrolling(true)
+
+            if DragStroke then
+                PlayTween(DragStroke, Library.TweenInfo, { Color = Library.Scheme.OutlineColor })
+                DragStroke = nil
+            end
+
+            local ActiveCard = DragCard
+            DragCard = nil
+            if ActiveCard then
+                ActiveCard.ZIndex = 2
+                if ShouldSnap then
+                    PlayTween(ActiveCard, Library.TweenInfo, { Position = UDim2.fromOffset(0, (DragIndex - 1) * CardStride) })
+                end
+            end
+        end
+
+        function PriorityList:RunChanged()
+            if PriorityList.Disabled then
+                return
+            end
+
+            Library:SafeCallback(PriorityList.Callback, PriorityList.Value)
+            Library:SafeCallback(PriorityList.Changed, PriorityList.Value)
+        end
+
+        local function UpdateSummary()
+            local List = PriorityList.Value or {}
+            SummaryLabel.Text = #List > 0 and table.concat(List, " > ") or "None"
+        end
+
+        local function GetFullHeight()
+            local VisibleCount = 0
+            for _, Card in Cards do
+                if Card.Frame.Visible then
+                    VisibleCount += 1
+                end
+            end
+
+            if VisibleCount == 0 then
+                NoResultsLabel.Visible = IsOpen
+                return IsOpen and (26 + 8) or 0
+            end
+
+            NoResultsLabel.Visible = false
+            return (VisibleCount - 1) * CardStride + 26 + 8
+        end
+
+        local function TweenHeight(TargetHeight: number, OnDone: (() -> ())?)
+            if OpenTween then
+                StopTween(OpenTween, true)
+                OpenTween = nil
+            end
+
+            if Library.Animations and Library.Animations.Dropdown then
+                local InfoTween = Library.DropdownTransitionInfo or Library.TweenInfo
+                OpenTween = TweenService:Create(ListFrame, InfoTween, { Size = UDim2.new(1, 0, 0, TargetHeight) })
+                OpenTween.Completed:Once(function()
+                    if OpenTween then
+                        pcall(OpenTween.Destroy, OpenTween)
+                        OpenTween = nil
+                    end
+                    QueueResize(Groupbox)
+                    if OnDone then
+                        OnDone()
+                    end
+                end)
+                OpenTween:Play()
+            else
+                ListFrame.Size = UDim2.new(1, 0, 0, TargetHeight)
+                QueueResize(Groupbox)
+                if OnDone then
+                    OnDone()
+                end
+            end
+        end
+
+        local function SetOpen(State: boolean)
+            if PriorityList.Disabled and State then
+                return
+            end
+
+            IsOpen = State
+            SetIconProperties(ArrowImage, {
+                Rotation = IsOpen and 180 or 0,
+                ImageTransparency = PriorityList.Disabled and 0.8 or (IsOpen and 0 or 0.5),
+            })
+
+            if IsOpen then
+                ListFrame.Size = UDim2.new(1, 0, 0, 0)
+                ListFrame.Visible = true
+                SummaryLabel.Visible = false
+                SearchBox.Visible = true
+                SearchBox.Text = ""
+                TweenHeight(GetFullHeight())
+            else
+                StopCardDrag(true)
+                TweenHeight(0, function()
+                    ListFrame.Visible = false
+                    SummaryLabel.Visible = true
+                    SearchBox.Visible = false
+                end)
+            end
+        end
+
+        local function UpdateCardLabel(Index: number)
+            local Item = Cards[Index]
+            if not Item then
+                return
+            end
+
+            Item.Label.Text = string.format("<b>%d.</b> %s", Index, Item.Name)
+            Item.RankBox.Text = tostring(Index)
+        end
+
+        local function MoveItem(FromIndex: number, ToIndex: number)
+            if FromIndex == ToIndex or FromIndex < 1 or FromIndex > #PriorityList.Value or ToIndex < 1 or ToIndex > #PriorityList.Value then
+                return
+            end
+
+            local Val = table.remove(PriorityList.Value, FromIndex)
+            table.insert(PriorityList.Value, ToIndex, Val)
+
+            local Card = table.remove(Cards, FromIndex)
+            table.insert(Cards, ToIndex, Card)
+
+            local MinIdx = math.min(FromIndex, ToIndex)
+            local MaxIdx = math.max(FromIndex, ToIndex)
+            for Index = MinIdx, MaxIdx do
+                UpdateCardLabel(Index)
+                PlayTween(Cards[Index].Frame, Library.TweenInfo, { Position = UDim2.fromOffset(0, (Index - 1) * CardStride) })
+            end
+
+            UpdateSummary()
+            PriorityList:RunChanged()
+        end
+
+        local function RebuildCards()
+            StopCardDrag(false)
+            for _, Item in Cards do
+                Item.Frame:Destroy()
+            end
+            table.clear(Cards)
+
+            for Index, Val in ipairs(PriorityList.Value) do
+                local CardFrame = New("Frame", {
+                    BackgroundColor3 = "MainColor",
+                    Position = UDim2.fromOffset(0, (Index - 1) * CardStride),
+                    Size = UDim2.new(1, 0, 0, 26),
+                    ZIndex = 2,
+                    Parent = ListFrame,
+                })
+                table.insert(Library.Corners, New("UICorner", {
+                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                    Parent = CardFrame,
+                }))
+                local CardStroke = New("UIStroke", {
+                    Color = "OutlineColor",
+                    Transparency = PriorityList.Disabled and 0.5 or 0,
+                    Parent = CardFrame,
+                })
+
+                local CardLabel = New("TextLabel", {
+                    BackgroundTransparency = 1,
+                    Position = UDim2.fromOffset(8, 0),
+                    Size = UDim2.new(1, -52, 1, 0),
+                    Text = string.format("<b>%d.</b> %s", Index, tostring(Val)),
+                    TextSize = 13,
+                    TextTransparency = PriorityList.Disabled and 0.8 or 0,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    ZIndex = 3,
+                    Parent = CardFrame,
+                })
+
+                local RankWrap = New("Frame", {
+                    AnchorPoint = Vector2.new(1, 0.5),
+                    BackgroundColor3 = "BackgroundColor",
+                    Position = UDim2.new(1, -4, 0.5, 0),
+                    Size = UDim2.fromOffset(36, 18),
+                    ZIndex = 3,
+                    Parent = CardFrame,
+                })
+                table.insert(Library.Corners, New("UICorner", {
+                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                    Parent = RankWrap,
+                }))
+                New("UIStroke", {
+                    Color = "OutlineColor",
+                    Transparency = PriorityList.Disabled and 0.5 or 0,
+                    Parent = RankWrap,
+                })
+
+                local RankBox = New("TextBox", {
+                    BackgroundTransparency = 1,
+                    ClearTextOnFocus = false,
+                    Size = UDim2.fromScale(1, 1),
+                    Text = tostring(Index),
+                    TextEditable = not PriorityList.Disabled,
+                    TextSize = 12,
+                    TextTransparency = PriorityList.Disabled and 0.8 or 0,
+                    TextXAlignment = Enum.TextXAlignment.Center,
+                    ZIndex = 4,
+                    Parent = RankWrap,
+                })
+
+                local function GetCardIndex()
+                    for CardIdx, Item in ipairs(Cards) do
+                        if Item.Frame == CardFrame then
+                            return CardIdx
+                        end
+                    end
+                    return Index
+                end
+
+                table.insert(PriorityList.Connections, RankBox:GetPropertyChangedSignal("Text"):Connect(function()
+                    local Cleaned = string.gsub(RankBox.Text, "%D", "")
+                    if Cleaned ~= RankBox.Text then
+                        RankBox.Text = Cleaned
+                    end
+                end))
+
+                table.insert(PriorityList.Connections, RankBox.FocusLost:Connect(function()
+                    local Current = GetCardIndex()
+                    local NewPos = tonumber(RankBox.Text)
+                    if not PriorityList.Disabled and NewPos and NewPos >= 1 and NewPos <= #PriorityList.Value and NewPos ~= Current then
+                        MoveItem(Current, NewPos)
+                    else
+                        RankBox.Text = tostring(Current)
+                    end
+                end))
+
+                table.insert(PriorityList.Connections, CardFrame.InputBegan:Connect(function(Input: InputObject)
+                    if PriorityList.Disabled or IsDragging or RankBox:IsFocused() or SearchBox.Text ~= "" then
+                        return
+                    end
+                    if not IsClickInput(Input) then
+                        return
+                    end
+
+                    local Current = GetCardIndex()
+                    IsDragging = true
+                    DragCard = CardFrame
+                    DragStroke = CardStroke
+                    DragIndex = Current
+                    DragStartY = Input.Position.Y
+                    DragCardStartY = (Current - 1) * CardStride
+                    CardFrame.ZIndex = 25
+                    PlayTween(CardStroke, Library.TweenInfo, { Color = Library.Scheme.AccentColor })
+                    SetScrolling(false)
+
+                    DragMoveConn = UserInputService.InputChanged:Connect(function(ChangeInput: InputObject)
+                        if PriorityList.Destroyed or not IsDragging or not DragCard then
+                            StopCardDrag(false)
+                            return
+                        end
+                        if IsMovementInput(ChangeInput) then
+                            local DeltaY = (ChangeInput.Position.Y - DragStartY) / Library.DPIScale
+                            local MaxBound = math.max(0, (#PriorityList.Value - 1) * CardStride)
+                            DragCard.Position = UDim2.fromOffset(0, math.clamp(DragCardStartY + DeltaY, 0, MaxBound))
+                        end
+                    end)
+
+                    DragEndConn = UserInputService.InputEnded:Connect(function(EndInput: InputObject)
+                        if EndInput == Input or (IsMouseInput(EndInput) and EndInput.UserInputType == Input.UserInputType) then
+                            local CurrentY = CardFrame.Position.Y.Offset
+                            local TargetIndex = math.clamp(math.floor((CurrentY + CardStride / 2) / CardStride) + 1, 1, #PriorityList.Value)
+                            local FromIndex = DragIndex
+                            StopCardDrag(TargetIndex == FromIndex)
+                            if TargetIndex ~= FromIndex then
+                                MoveItem(FromIndex, TargetIndex)
+                            end
+                        end
+                    end)
+                end))
+
+                table.insert(Cards, {
+                    Frame = CardFrame,
+                    Stroke = CardStroke,
+                    Label = CardLabel,
+                    RankBox = RankBox,
+                    Name = tostring(Val),
+                })
+            end
+
+            if IsOpen then
+                TweenHeight(GetFullHeight())
+            end
+        end
+
+        local function FilterCards(Query: string)
+            local CleanQuery = NormalizeSearch(LowerText(Query or ""))
+            local VisibleIdx = 0
+            for _, Item in ipairs(Cards) do
+                local Matched = CleanQuery == "" or FuzzyScore(LowerText(Item.Name), CleanQuery)
+                Item.Frame.Visible = Matched
+                if Matched then
+                    Item.Frame.Position = UDim2.fromOffset(0, VisibleIdx * CardStride)
+                    VisibleIdx += 1
+                end
+            end
+
+            if IsOpen then
+                TweenHeight(GetFullHeight())
+            end
+        end
+
+        table.insert(PriorityList.Connections, SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+            FilterCards(SearchBox.Text)
+        end))
+
+        table.insert(PriorityList.Connections, HeaderButton.MouseButton1Click:Connect(function()
+            SetOpen(not IsOpen)
+        end))
+
+        table.insert(PriorityList.Connections, Holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            QueueResize(Groupbox)
+        end))
+
+        function PriorityList:SetValue(Val)
+            if typeof(Val) ~= "table" then
+                return
+            end
+
+            PriorityList.Value = NormalizePriorityList(Val, PriorityList.Values)
+            UpdateSummary()
+            RebuildCards()
+            PriorityList:RunChanged()
+        end
+
+        function PriorityList:Reset()
+            PriorityList:SetValue(PriorityList.Default)
+        end
+
+        function PriorityList:SetValues(Val)
+            if typeof(Val) ~= "table" then
+                return
+            end
+
+            PriorityList.Values = Val
+            PriorityList.Value = NormalizePriorityList(PriorityList.Value, Val)
+            UpdateSummary()
+            RebuildCards()
+            PriorityList:RunChanged()
+        end
+
+        function PriorityList:GetValue()
+            return PriorityList.Value
+        end
+
+        function PriorityList:SetText(Text: string)
+            PriorityList.Text = Text
+            Label.Text = Text or ""
+            Label.Visible = Text ~= nil and Text ~= ""
+            QueueResize(Groupbox)
+        end
+
+        function PriorityList:SetDisabled(Disabled: boolean)
+            PriorityList.Disabled = Disabled
+            if PriorityList.TooltipTable then
+                PriorityList.TooltipTable.Disabled = PriorityList.Disabled
+            end
+            if PriorityList.Disabled and IsOpen then
+                SetOpen(false)
+            end
+
+            HeaderButton.Active = not PriorityList.Disabled
+            HeaderButton.BackgroundColor3 = PriorityList.Disabled and Library.Scheme.BackgroundColor or Library.Scheme.MainColor
+            Library.Registry[HeaderButton].BackgroundColor3 = PriorityList.Disabled and "BackgroundColor" or "MainColor"
+            HeaderStroke.Transparency = PriorityList.Disabled and 0.5 or 0
+            SummaryLabel.TextTransparency = PriorityList.Disabled and 0.8 or 0
+            Label.TextTransparency = PriorityList.Disabled and 0.8 or 0
+            SetIconProperties(ArrowImage, { ImageTransparency = PriorityList.Disabled and 0.8 or (IsOpen and 0 or 0.5) })
+
+            for _, Card in Cards do
+                Card.Stroke.Transparency = PriorityList.Disabled and 0.5 or 0
+                Card.Label.TextTransparency = PriorityList.Disabled and 0.8 or 0
+                Card.RankBox.TextTransparency = PriorityList.Disabled and 0.8 or 0
+                Card.RankBox.TextEditable = not PriorityList.Disabled
+            end
+        end
+
+        function PriorityList:SetVisible(Visible: boolean)
+            PriorityList.Visible = Visible
+            Holder.Visible = PriorityList.Visible
+            QueueResize(Groupbox)
+        end
+
+        function PriorityList:OnChanged(Func)
+            PriorityList.Changed = Func
+        end
+
+        if typeof(PriorityList.Tooltip) == "string" or typeof(PriorityList.DisabledTooltip) == "string" then
+            PriorityList.TooltipTable = Library:AddTooltip(PriorityList.Tooltip, PriorityList.DisabledTooltip, HeaderButton)
+            PriorityList.TooltipTable.Disabled = PriorityList.Disabled
+        end
+
+        UpdateSummary()
+        RebuildCards()
+        QueueResize(Groupbox)
+
+        PriorityList.Holder = Holder
+        table.insert(Groupbox.Elements, PriorityList)
+        Options[Idx] = PriorityList
+
+        function PriorityList:Destroy()
+            PriorityList.Destroyed = true
+            StopCardDrag(false)
+            if OpenTween then
+                StopTween(OpenTween, true)
+                OpenTween = nil
+            end
+            if PriorityList.Connections then
+                for _, Conn in PriorityList.Connections do
+                    Conn:Disconnect()
+                end
+            end
+            if PriorityList.TooltipTable then
+                PriorityList.TooltipTable:Destroy()
+            end
+            if Holder then
+                Holder:Destroy()
+            end
+
+            local ElemIdx = table.find(Groupbox.Elements, PriorityList)
+            if ElemIdx then
+                table.remove(Groupbox.Elements, ElemIdx)
+            end
+
+            QueueResize(Groupbox)
+            Options[Idx] = nil
+        end
+
+        return PriorityList
+    end
+
+    Funcs.AddPriorityDropdown = Funcs.AddPriorityList
 
     function Funcs:AddViewport(Idx, Info)
         if self.Destroyed then return nil end
