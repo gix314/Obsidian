@@ -578,6 +578,18 @@ local Templates = {
         Disabled = false,
         Visible = true,
     },
+    HomeTab = {
+        Name = "Home",
+        Icon = "home",
+        Description = nil,
+        Tooltip = nil,
+        Order = 1,
+
+        ExecCountFile = "Obsidian/exec_count.txt",
+        HideName = false,
+        HideAvatar = false,
+        Links = {},
+    },
     Viewport = {
         Object = nil,
         Camera = nil,
@@ -1552,7 +1564,7 @@ function Library:UpdateSearch(SearchText)
 
     local TabsToSearch = {}
     for _, Tab in Library.Tabs do
-        if typeof(Tab) == "table" and not Tab.IsKeyTab and not Tab.IsCustomTab and not Tab.HasSubTabs then
+        if typeof(Tab) == "table" and not Tab.IsKeyTab and not Tab.IsCustomTab and not Tab.IsHomeTab and not Tab.HasSubTabs then
             table.insert(TabsToSearch, Tab)
         end
     end
@@ -16517,6 +16529,1301 @@ function Library:CreateWindow(WindowInfo)
         Library.Tabs[Name] = Tab
 
         return TabContainer, Tab
+    end
+
+    function Window:AddHomeTab(Info)
+        Info = Library:Validate(Info, Templates.HomeTab)
+
+        local HttpService = cloneref(game:GetService("HttpService"))
+        local TeleportService = cloneref(game:GetService("TeleportService"))
+        local MarketplaceService = cloneref(game:GetService("MarketplaceService"))
+        local StatsService = cloneref(game:GetService("Stats"))
+
+        local Name = Info.Name or "Home"
+        local Icon = Library:GetCustomIcon(Info.Icon or "home")
+        local Description = Info.Description
+        local Tooltip = Info.Tooltip
+        local Order = tonumber(Info.Order) or 1
+
+        local function GetClipboard()
+            return setclipboard or toclipboard or set_clipboard or (Clipboard and Clipboard.set)
+        end
+
+        local function HttpGetSafe(Url: string): (boolean, string?)
+            local Ok, Res = pcall(function()
+                return game:HttpGet(Url)
+            end)
+            if Ok and typeof(Res) == "string" and Res ~= "" then
+                return true, Res
+            end
+
+            local Req = request or http_request or (syn and syn.request)
+            if typeof(Req) == "function" then
+                local Rok, Rres = pcall(Req, { Url = Url, Method = "GET" })
+                if Rok and typeof(Rres) == "table" and typeof(Rres.Body) == "string" then
+                    return true, Rres.Body
+                end
+            end
+
+            return false, nil
+        end
+
+        local function EnsureParentFolder(FilePath: string)
+            if typeof(isfolder) ~= "function" or typeof(makefolder) ~= "function" then
+                return
+            end
+            local Parts = FilePath:split("/")
+            table.remove(Parts, #Parts)
+            local Path = ""
+            for _, Part in ipairs(Parts) do
+                Path = (Path == "") and Part or (Path .. "/" .. Part)
+                local Ok, Exists = pcall(isfolder, Path)
+                if Ok and not Exists then
+                    pcall(makefolder, Path)
+                end
+            end
+        end
+
+        local ExecCount = 1
+        do
+            local FilePath = Info.ExecCountFile
+            if typeof(FilePath) == "string" and FilePath ~= "" and typeof(readfile) == "function" and typeof(writefile) == "function" then
+                EnsureParentFolder(FilePath)
+                if typeof(isfile) == "function" then
+                    local OkExist, Exists = pcall(isfile, FilePath)
+                    if OkExist and Exists then
+                        local OkRead, Content = pcall(readfile, FilePath)
+                        if OkRead then
+                            ExecCount = (tonumber(Content) or 0) + 1
+                        end
+                    end
+                end
+                pcall(writefile, FilePath, tostring(ExecCount))
+            end
+        end
+
+        local TabButton = New("TextButton", {
+            BackgroundColor3 = "MainColor",
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 40),
+            Text = "",
+            LayoutOrder = Order,
+            Parent = Tabs,
+        })
+        New("UICorner", {
+            CornerRadius = UDim.new(0, TabButtonsStyle.CornerRadius),
+            Parent = TabButton,
+        })
+
+        local TabIndicator
+        if TabButtonsStyle.Indicator then
+            TabIndicator = New("Frame", {
+                AnchorPoint = Vector2.new(1, 0.5),
+                BackgroundColor3 = "AccentColor",
+                BackgroundTransparency = 1,
+                Position = UDim2.new(0, -2, 0.5, 0),
+                Size = UDim2.fromOffset(TabButtonsStyle.IndicatorWidth, TabButtonsStyle.IndicatorHeight),
+                Parent = TabButton,
+            })
+            New("UICorner", {
+                CornerRadius = UDim.new(1, 0),
+                Parent = TabIndicator,
+            })
+        end
+
+        local ButtonHolder = New("Frame", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 1),
+            Parent = TabButton,
+        })
+        local ButtonPadding = New("UIPadding", {
+            PaddingBottom = UDim.new(0, IsCompact and 6 or 11),
+            PaddingLeft = UDim.new(0, IsCompact and 6 or 12),
+            PaddingRight = UDim.new(0, IsCompact and 6 or 12),
+            PaddingTop = UDim.new(0, IsCompact and 6 or 11),
+            Parent = ButtonHolder,
+        })
+        local TabLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(30, 0),
+            Size = UDim2.new(1, -30, 1, 0),
+            Text = Name,
+            TextSize = 16,
+            TextTransparency = 0.5,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Visible = not IsCompact,
+            Parent = ButtonHolder,
+        })
+        local TabIcon
+        if Icon then
+            TabIcon = Library:CreateIcon(Icon, {
+                ImageColor3 = Icon.Custom and "WhiteColor" or "AccentColor",
+                ImageTransparency = 0.5,
+                Size = UDim2.fromScale(1, 1),
+                SizeConstraint = IsCompact and Enum.SizeConstraint.RelativeXY or Enum.SizeConstraint.RelativeYY,
+                Parent = ButtonHolder,
+            })
+        end
+        table.insert(Library.TabButtons, {
+            Button = TabButton,
+            Label = TabLabel,
+            Padding = ButtonPadding,
+            Icon = TabIcon,
+        })
+
+        local TabContainer = New("ScrollingFrame", {
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            CanvasSize = UDim2.fromScale(0, 0),
+            Position = UDim2.fromScale(0, 0),
+            ScrollBarImageTransparency = 1,
+            ScrollBarThickness = 0,
+            Size = UDim2.fromScale(1, 1),
+            Visible = false,
+            Parent = Container,
+        })
+        New("UIListLayout", {
+            Padding = UDim.new(0, 8),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Parent = TabContainer,
+        })
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 6),
+            PaddingLeft = UDim.new(0, 2),
+            PaddingRight = UDim.new(0, 2),
+            PaddingTop = UDim.new(0, 4),
+            Parent = TabContainer,
+        })
+
+        local Tab = {
+            Name = Name,
+            Description = Description,
+            IsHomeTab = true,
+
+            Tooltip = Tooltip,
+            TooltipTable = nil,
+
+            Connections = {},
+            Destroyed = false,
+
+            Window = Window,
+            Button = TabButton,
+            Container = TabContainer,
+            Sides = {},
+
+            Groupboxes = {},
+            Tabboxes = {},
+            DependencyGroupboxes = {},
+
+            HideName = Info.HideName == true,
+            HideAvatar = Info.HideAvatar == true,
+        }
+
+        local function MakeCard(Parent: Instance, LayoutOrder: number, Size: UDim2, AutoY: boolean?)
+            local Card = New("Frame", {
+                AutomaticSize = AutoY and Enum.AutomaticSize.Y or Enum.AutomaticSize.None,
+                BackgroundColor3 = "BackgroundColor",
+                ClipsDescendants = true,
+                LayoutOrder = LayoutOrder,
+                Size = Size,
+                Parent = Parent,
+            })
+            table.insert(Library.Corners, New("UICorner", {
+                CornerRadius = UDim.new(0, Library.CornerRadius),
+                Parent = Card,
+            }))
+            Library:AddOutline(Card)
+            return Card
+        end
+
+        --// 1. Welcome Card
+        local WelcomeCard = MakeCard(TabContainer, 1, UDim2.new(1, 0, 0, 128))
+
+        local AvatarImage = New("ImageLabel", {
+            AnchorPoint = Vector2.new(1, 0.5),
+            BackgroundTransparency = 1,
+            Image = string.format("rbxthumb://type=AvatarBust&id=%s&w=420&h=420", tostring(LocalPlayer.UserId)),
+            Position = UDim2.new(1, 0, 0.5, 0),
+            ScaleType = Enum.ScaleType.Fit,
+            Size = UDim2.fromOffset(132, 132),
+            ZIndex = 1,
+            Parent = WelcomeCard,
+        })
+
+        local AvatarFade = New("Frame", {
+            AnchorPoint = Vector2.new(1, 0),
+            BackgroundColor3 = "BackgroundColor",
+            Position = UDim2.fromScale(1, 0),
+            Size = UDim2.new(0, 140, 1, 0),
+            ZIndex = 2,
+            Parent = WelcomeCard,
+        })
+        New("UIGradient", {
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0),
+                NumberSequenceKeypoint.new(0.45, 0.65),
+                NumberSequenceKeypoint.new(1, 1),
+            }),
+            Parent = AvatarFade,
+        })
+
+        local HiddenAvatarIcon = Library:CreateIcon(Library:GetIcon("user-x") or Library:GetIcon("user"), {
+            AnchorPoint = Vector2.new(1, 0.5),
+            ImageColor3 = "OutlineColor",
+            Position = UDim2.new(1, -28, 0.5, 0),
+            Size = UDim2.fromOffset(52, 52),
+            Visible = false,
+            ZIndex = 2,
+            Parent = WelcomeCard,
+        })
+
+        local WelcomeContent = New("Frame", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, -110, 1, 0),
+            ZIndex = 3,
+            Parent = WelcomeCard,
+        })
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 14),
+            PaddingLeft = UDim.new(0, 14),
+            PaddingRight = UDim.new(0, 10),
+            PaddingTop = UDim.new(0, 14),
+            Parent = WelcomeContent,
+        })
+
+        New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 14),
+            Text = "WELCOME BACK",
+            TextSize = 11,
+            TextTransparency = 0.45,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = WelcomeContent,
+        })
+
+        local DisplayNameLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, 18),
+            Size = UDim2.new(1, 0, 0, 24),
+            Text = "",
+            TextSize = 20,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = WelcomeContent,
+        })
+
+        local UsernameLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, 44),
+            Size = UDim2.new(1, 0, 0, 16),
+            Text = "",
+            TextSize = 13,
+            TextTransparency = 0.45,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = WelcomeContent,
+        })
+
+        local PrivacyRow = New("Frame", {
+            AnchorPoint = Vector2.new(0, 1),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromScale(0, 1),
+            Size = UDim2.new(1, 0, 0, 28),
+            Parent = WelcomeContent,
+        })
+        New("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            Padding = UDim.new(0, 8),
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Parent = PrivacyRow,
+        })
+
+        local function MakePrivacyPill(LabelText: string, IconName: string)
+            local Btn = New("TextButton", {
+                AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundColor3 = "MainColor",
+                Size = UDim2.fromOffset(0, 28),
+                Text = "",
+                Parent = PrivacyRow,
+            })
+            New("UICorner", {
+                CornerRadius = UDim.new(1, 0),
+                Parent = Btn,
+            })
+            local Stroke = New("UIStroke", {
+                Color = "OutlineColor",
+                Parent = Btn,
+            })
+            New("UIPadding", {
+                PaddingLeft = UDim.new(0, 10),
+                PaddingRight = UDim.new(0, 12),
+                Parent = Btn,
+            })
+            New("UIListLayout", {
+                FillDirection = Enum.FillDirection.Horizontal,
+                HorizontalAlignment = Enum.HorizontalAlignment.Center,
+                Padding = UDim.new(0, 6),
+                VerticalAlignment = Enum.VerticalAlignment.Center,
+                Parent = Btn,
+            })
+            local PillIcon = Library:CreateIcon(Library:GetIcon(IconName), {
+                ImageColor3 = "FontColor",
+                ImageTransparency = 0.35,
+                Size = UDim2.fromOffset(14, 14),
+                Parent = Btn,
+            })
+            local PillLabel = New("TextLabel", {
+                AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(0, 1),
+                Text = LabelText,
+                TextSize = 13,
+                TextTransparency = 0.25,
+                Parent = Btn,
+            })
+            return Btn, Stroke, PillIcon, PillLabel
+        end
+
+        local NamePill, NameStroke, NameIcon, NameLabel = MakePrivacyPill("Name", "eye-off")
+        local AvatarPill, AvatarStroke, AvatarIcon, AvatarLabel = MakePrivacyPill("Avatar", "user")
+
+        local function UpdatePrivacyUI()
+            if Tab.HideName then
+                DisplayNameLabel.Text = "<b>" .. string.rep("•", math.clamp(#LocalPlayer.DisplayName, 6, 12)) .. "</b>"
+                UsernameLabel.Text = string.rep("•", math.clamp(#LocalPlayer.Name + 1, 6, 12))
+            else
+                DisplayNameLabel.Text = "<b>" .. LocalPlayer.DisplayName .. "</b>"
+                UsernameLabel.Text = "@" .. LocalPlayer.Name
+            end
+
+            AvatarImage.Visible = not Tab.HideAvatar
+            AvatarFade.Visible = not Tab.HideAvatar
+            if HiddenAvatarIcon then
+                HiddenAvatarIcon.Visible = Tab.HideAvatar
+            end
+
+            local function StylePill(Active: boolean, Btn, Stroke, Ico, Lbl)
+                local BgKey = Active and "AccentColor" or "MainColor"
+                local StrokeKey = Active and "AccentColor" or "OutlineColor"
+                Library.Registry[Btn].BackgroundColor3 = BgKey
+                Library.Registry[Stroke].Color = StrokeKey
+                Btn.BackgroundColor3 = Library.Scheme[BgKey]
+                Stroke.Color = Library.Scheme[StrokeKey]
+                if Ico then
+                    SetIconProperties(Ico, { ImageTransparency = Active and 0 or 0.35 })
+                end
+                Lbl.TextTransparency = Active and 0 or 0.25
+            end
+
+            StylePill(Tab.HideName, NamePill, NameStroke, NameIcon, NameLabel)
+            StylePill(Tab.HideAvatar, AvatarPill, AvatarStroke, AvatarIcon, AvatarLabel)
+        end
+
+        function Tab:SetHideName(State: boolean)
+            Tab.HideName = State == true
+            if Toggles.HomeTab_HideName then
+                Toggles.HomeTab_HideName.Value = Tab.HideName
+            end
+            UpdatePrivacyUI()
+        end
+
+        function Tab:SetHideAvatar(State: boolean)
+            Tab.HideAvatar = State == true
+            if Toggles.HomeTab_HideAvatar then
+                Toggles.HomeTab_HideAvatar.Value = Tab.HideAvatar
+            end
+            UpdatePrivacyUI()
+        end
+
+        local function RegisterPrivacyToggle(Key: string, DefaultVal: boolean, Setter: (boolean) -> ())
+            local Virtual = {
+                Type = "Toggle",
+                Value = DefaultVal,
+                Default = DefaultVal,
+            }
+            function Virtual:RunChanged()
+                Setter(Virtual.Value)
+            end
+            function Virtual:SetValue(Val: boolean)
+                Virtual.Value = Val == true
+                Setter(Virtual.Value)
+            end
+            function Virtual:Reset()
+                Virtual:SetValue(Virtual.Default)
+            end
+            Toggles[Key] = Virtual
+        end
+
+        RegisterPrivacyToggle("HomeTab_HideName", Tab.HideName, function(v) Tab:SetHideName(v) end)
+        RegisterPrivacyToggle("HomeTab_HideAvatar", Tab.HideAvatar, function(v) Tab:SetHideAvatar(v) end)
+        UpdatePrivacyUI()
+
+        table.insert(Tab.Connections, NamePill.MouseButton1Click:Connect(function()
+            Tab:SetHideName(not Tab.HideName)
+            if Toggles.HomeTab_HideName and Toggles.HomeTab_HideName.RunChanged then
+                Toggles.HomeTab_HideName:RunChanged()
+            end
+        end))
+        table.insert(Tab.Connections, AvatarPill.MouseButton1Click:Connect(function()
+            Tab:SetHideAvatar(not Tab.HideAvatar)
+            if Toggles.HomeTab_HideAvatar and Toggles.HomeTab_HideAvatar.RunChanged then
+                Toggles.HomeTab_HideAvatar:RunChanged()
+            end
+        end))
+
+        --// 2. Stats / Telemetry Card
+        local StatsCard = MakeCard(TabContainer, 2, UDim2.new(1, 0, 0, 0), true)
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 12),
+            PaddingLeft = UDim.new(0, 14),
+            PaddingRight = UDim.new(0, 14),
+            PaddingTop = UDim.new(0, 12),
+            Parent = StatsCard,
+        })
+        New("UIListLayout", {
+            Padding = UDim.new(0, 10),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Parent = StatsCard,
+        })
+
+        local GraphsRow = New("Frame", {
+            BackgroundTransparency = 1,
+            LayoutOrder = 1,
+            Size = UDim2.new(1, 0, 0, 92),
+            Parent = StatsCard,
+        })
+        New("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalFlex = Enum.UIFlexAlignment.Fill,
+            Padding = UDim.new(0, 16),
+            Parent = GraphsRow,
+        })
+
+        local SampleCount = 28
+        local function BuildGraph(Title: string, Unit: string)
+            local Frame = New("Frame", {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(0.5, 1),
+                Parent = GraphsRow,
+            })
+
+            local Header = New("Frame", {
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, 14),
+                Parent = Frame,
+            })
+            New("TextLabel", {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(0.35, 1),
+                Text = Title,
+                TextSize = 12,
+                TextTransparency = 0.4,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = Header,
+            })
+            local MinMaxLabel = New("TextLabel", {
+                AnchorPoint = Vector2.new(1, 0),
+                BackgroundTransparency = 1,
+                Position = UDim2.fromScale(1, 0),
+                Size = UDim2.fromScale(0.65, 1),
+                Text = "min 0  avg 0  max 0",
+                TextSize = 11,
+                TextTransparency = 0.5,
+                TextXAlignment = Enum.TextXAlignment.Right,
+                Parent = Header,
+            })
+
+            local ValueLabel = New("TextLabel", {
+                BackgroundTransparency = 1,
+                Position = UDim2.fromOffset(0, 16),
+                Size = UDim2.new(1, 0, 0, 26),
+                Text = "<b>0</b> <font transparency='0.45' size='12'>" .. Unit .. "</font>",
+                TextSize = 22,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = Frame,
+            })
+
+            local BarsHolder = New("Frame", {
+                AnchorPoint = Vector2.new(0, 1),
+                BackgroundTransparency = 1,
+                Position = UDim2.fromScale(0, 1),
+                Size = UDim2.new(1, 0, 0, 42),
+                Parent = Frame,
+            })
+            New("UIListLayout", {
+                FillDirection = Enum.FillDirection.Horizontal,
+                HorizontalAlignment = Enum.HorizontalAlignment.Right,
+                HorizontalFlex = Enum.UIFlexAlignment.Fill,
+                Padding = UDim.new(0, 2),
+                VerticalAlignment = Enum.VerticalAlignment.Bottom,
+                Parent = BarsHolder,
+            })
+
+            local Bars = {}
+            for Index = 1, SampleCount do
+                local Bar = New("Frame", {
+                    BackgroundColor3 = (Index == SampleCount) and "WhiteColor" or "AccentColor",
+                    BackgroundTransparency = (Index == SampleCount) and 0 or 0.35,
+                    LayoutOrder = Index,
+                    Size = UDim2.new(0, 3, 0, 2),
+                    Parent = BarsHolder,
+                })
+                New("UICorner", {
+                    CornerRadius = UDim.new(0, 1),
+                    Parent = Bar,
+                })
+                table.insert(Bars, Bar)
+            end
+
+            return {
+                ValueLabel = ValueLabel,
+                MinMaxLabel = MinMaxLabel,
+                Bars = Bars,
+                Unit = Unit,
+                Samples = {},
+                Min = math.huge,
+                Max = 0,
+                Sum = 0,
+                Count = 0,
+            }
+        end
+
+        local FpsGraph = BuildGraph("FPS", "fps")
+        local PingGraph = BuildGraph("Ping", "ms")
+
+        Library:MakeLine(StatsCard, {
+            LayoutOrder = 2,
+            Size = UDim2.new(1, 0, 0, 1),
+        })
+
+        local SummaryRow = New("Frame", {
+            BackgroundTransparency = 1,
+            LayoutOrder = 3,
+            Size = UDim2.new(1, 0, 0, 36),
+            Parent = StatsCard,
+        })
+        New("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalFlex = Enum.UIFlexAlignment.Fill,
+            Padding = UDim.new(0, 8),
+            Parent = SummaryRow,
+        })
+
+        local function MakeStatCell(LabelText: string, InitialValue: string)
+            local Cell = New("Frame", {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(0.33, 1),
+                Parent = SummaryRow,
+            })
+            local Val = New("TextLabel", {
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, 20),
+                Text = "<b>" .. InitialValue .. "</b>",
+                TextSize = 16,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = Cell,
+            })
+            New("TextLabel", {
+                BackgroundTransparency = 1,
+                Position = UDim2.fromOffset(0, 20),
+                Size = UDim2.new(1, 0, 0, 14),
+                Text = LabelText,
+                TextSize = 12,
+                TextTransparency = 0.45,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = Cell,
+            })
+            return Val
+        end
+
+        local PlayersStatLabel = MakeStatCell("Players", string.format("%d/%d", #Players:GetPlayers(), Players.MaxPlayers))
+        MakeStatCell("Execs", tostring(ExecCount))
+        local SessionStatLabel = MakeStatCell("Session", "0m 00s")
+
+        local function PushSample(Graph, Val: number, CapMax: number)
+            Val = math.max(0, math.round(Val))
+            Graph.Count += 1
+            Graph.Sum += Val
+            Graph.Min = math.min(Graph.Min, Val)
+            Graph.Max = math.max(Graph.Max, Val)
+
+            table.insert(Graph.Samples, Val)
+            if #Graph.Samples > SampleCount then
+                table.remove(Graph.Samples, 1)
+            end
+
+            if Library.ActiveTab ~= Tab or not Library.Toggled then
+                return
+            end
+
+            local Avg = math.round(Graph.Sum / Graph.Count)
+            Graph.ValueLabel.Text = string.format("<b>%d</b> <font transparency='0.45' size='12'>%s</font>", Val, Graph.Unit)
+            Graph.MinMaxLabel.Text = string.format("min %d  avg %d  max %d", Graph.Min, Avg, Graph.Max)
+
+            local ScaleMax = math.max(CapMax, Graph.Max)
+            local Offset = SampleCount - #Graph.Samples
+            for Index = 1, SampleCount do
+                local SVal = Graph.Samples[Index - Offset]
+                local Bar = Graph.Bars[Index]
+                if SVal then
+                    local H = math.clamp(math.round((SVal / ScaleMax) * 40), 2, 40)
+                    Bar.Size = UDim2.new(0, 3, 0, H)
+                    Bar.BackgroundTransparency = (Index == SampleCount) and 0 or 0.35
+                else
+                    Bar.Size = UDim2.new(0, 3, 0, 2)
+                    Bar.BackgroundTransparency = 0.8
+                end
+            end
+        end
+
+        local function GetPingMs(): number
+            local Ok, Ping = pcall(function()
+                return StatsService.Network.ServerStatsItem["Data Ping"]:GetValue()
+            end)
+            if Ok and typeof(Ping) == "number" then
+                return Ping
+            end
+
+            local Ok2, Ping2 = pcall(function()
+                return LocalPlayer:GetNetworkPing() * 1000
+            end)
+            return (Ok2 and typeof(Ping2) == "number") and Ping2 or 0
+        end
+
+        --// 3. Bottom Row (Game + Links)
+        local BottomRow = New("Frame", {
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            LayoutOrder = 3,
+            Size = UDim2.new(1, 0, 0, 0),
+            Parent = TabContainer,
+        })
+        New("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            Padding = UDim.new(0, 8),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            VerticalAlignment = Enum.VerticalAlignment.Top,
+            Parent = BottomRow,
+        })
+
+        local GameCard = MakeCard(BottomRow, 1, UDim2.new(0.55, -4, 0, 0), true)
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 12),
+            PaddingLeft = UDim.new(0, 12),
+            PaddingRight = UDim.new(0, 12),
+            PaddingTop = UDim.new(0, 12),
+            Parent = GameCard,
+        })
+        New("UIListLayout", {
+            Padding = UDim.new(0, 10),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Parent = GameCard,
+        })
+
+        local GameHeader = New("Frame", {
+            BackgroundTransparency = 1,
+            LayoutOrder = 1,
+            Size = UDim2.new(1, 0, 0, 44),
+            Parent = GameCard,
+        })
+        local GameIconImg = New("ImageLabel", {
+            BackgroundColor3 = "MainColor",
+            BackgroundTransparency = 0,
+            Image = string.format("rbxthumb://type=GameIcon&id=%s&w=150&h=150", tostring(game.GameId)),
+            Size = UDim2.fromOffset(44, 44),
+            Parent = GameHeader,
+        })
+        table.insert(Library.Corners, New("UICorner", {
+            CornerRadius = UDim.new(0, Library.CornerRadius),
+            Parent = GameIconImg,
+        }))
+
+        local GameNameLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(54, 4),
+            Size = UDim2.new(1, -54, 0, 18),
+            Text = "<b>Loading...</b>",
+            TextSize = 14,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = GameHeader,
+        })
+        local GameMetaLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(54, 24),
+            Size = UDim2.new(1, -54, 0, 16),
+            Text = string.format("%d/%d players", #Players:GetPlayers(), Players.MaxPlayers),
+            TextSize = 12,
+            TextTransparency = 0.45,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = GameHeader,
+        })
+
+        local CreatorName = "Roblox"
+        local LoadedGameName = "Current Game"
+        local function RefreshGameMeta()
+            GameMetaLabel.Text = string.format("by %s • %d/%d", CreatorName, #Players:GetPlayers(), Players.MaxPlayers)
+            PlayersStatLabel.Text = string.format("<b>%d/%d</b>", #Players:GetPlayers(), Players.MaxPlayers)
+        end
+        task.spawn(function()
+            local Ok, Product = pcall(function()
+                return MarketplaceService:GetProductInfo(game.PlaceId)
+            end)
+            if Tab.Destroyed or Library.Unloaded then return end
+            if Ok and typeof(Product) == "table" then
+                LoadedGameName = Product.Name or LoadedGameName
+                CreatorName = (Product.Creator and Product.Creator.Name) or CreatorName
+            end
+            GameNameLabel.Text = "<b>" .. LoadedGameName .. "</b>"
+            RefreshGameMeta()
+        end)
+
+        local ActionsRow1 = New("Frame", {
+            BackgroundTransparency = 1,
+            LayoutOrder = 2,
+            Size = UDim2.new(1, 0, 0, 48),
+            Parent = GameCard,
+        })
+        New("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalFlex = Enum.UIFlexAlignment.Fill,
+            Padding = UDim.new(0, 6),
+            Parent = ActionsRow1,
+        })
+
+        local ActionsRow2 = New("Frame", {
+            BackgroundTransparency = 1,
+            LayoutOrder = 3,
+            Size = UDim2.new(1, 0, 0, 30),
+            Parent = GameCard,
+        })
+        New("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalFlex = Enum.UIFlexAlignment.Fill,
+            Padding = UDim.new(0, 6),
+            Parent = ActionsRow2,
+        })
+
+        local function MakeActionTile(Parent: Instance, Text: string, IconName: string, Horizontal: boolean?, OnClick: () -> ())
+            local Btn = New("TextButton", {
+                BackgroundColor3 = "MainColor",
+                Size = Horizontal and UDim2.new(0.5, -3, 1, 0) or UDim2.new(0.33, -4, 1, 0),
+                Text = "",
+                Parent = Parent,
+            })
+            table.insert(Library.Corners, New("UICorner", {
+                CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                Parent = Btn,
+            }))
+            New("UIStroke", {
+                Color = "OutlineColor",
+                Parent = Btn,
+            })
+            New("UIListLayout", {
+                FillDirection = Horizontal and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical,
+                HorizontalAlignment = Enum.HorizontalAlignment.Center,
+                Padding = UDim.new(0, Horizontal and 6 or 3),
+                VerticalAlignment = Enum.VerticalAlignment.Center,
+                Parent = Btn,
+            })
+            Library:CreateIcon(Library:GetIcon(IconName), {
+                ImageColor3 = "FontColor",
+                ImageTransparency = 0.25,
+                Size = UDim2.fromOffset(Horizontal and 14 or 16, Horizontal and 14 or 16),
+                Parent = Btn,
+            })
+            New("TextLabel", {
+                AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(0, 14),
+                Text = Text,
+                TextSize = 12,
+                TextTransparency = 0.2,
+                Parent = Btn,
+            })
+
+            table.insert(Tab.Connections, Btn.MouseEnter:Connect(function()
+                PlayTween(Btn, Library.TweenInfo, { BackgroundColor3 = Library:GetBetterColor(Library.Scheme.MainColor, 8) })
+            end))
+            table.insert(Tab.Connections, Btn.MouseLeave:Connect(function()
+                PlayTween(Btn, Library.TweenInfo, { BackgroundColor3 = Library.Scheme.MainColor })
+            end))
+            table.insert(Tab.Connections, Btn.MouseButton1Click:Connect(OnClick))
+            return Btn
+        end
+
+        local IsHopping = false
+        local function HopServer(Lowest: boolean)
+            if IsHopping then return end
+            IsHopping = true
+            if Library.Notify then
+                Library:Notify(Lowest and "Searching for lowest server..." or "Searching for random server...")
+            end
+
+            task.spawn(function()
+                local Url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId)
+                local Ok, Body = HttpGetSafe(Url)
+                if not Ok or not Body then
+                    IsHopping = false
+                    if Library.Notify then Library:Notify("Failed to fetch server list.") end
+                    return
+                end
+
+                local Dok, Decoded = pcall(HttpService.JSONDecode, HttpService, Body)
+                if not Dok or typeof(Decoded) ~= "table" or typeof(Decoded.data) ~= "table" then
+                    IsHopping = false
+                    if Library.Notify then Library:Notify("Invalid server list response.") end
+                    return
+                end
+
+                local Candidates = {}
+                for _, Srv in ipairs(Decoded.data) do
+                    if Srv.id and Srv.id ~= game.JobId and (Srv.playing or 0) < (Srv.maxPlayers or 0) then
+                        table.insert(Candidates, Srv)
+                    end
+                end
+
+                if #Candidates == 0 then
+                    IsHopping = false
+                    if Library.Notify then Library:Notify("No available servers found.") end
+                    return
+                end
+
+                local Target
+                if Lowest then
+                    table.sort(Candidates, function(A, B) return (A.playing or 0) < (B.playing or 0) end)
+                    Target = Candidates[1]
+                else
+                    Target = Candidates[math.random(1, #Candidates)]
+                end
+
+                local Tok, Terr = pcall(function()
+                    TeleportService:TeleportToPlaceInstance(game.PlaceId, Target.id, LocalPlayer)
+                end)
+                if not Tok then
+                    IsHopping = false
+                    if Library.Notify then Library:Notify("Teleport failed: " .. tostring(Terr)) end
+                end
+            end)
+        end
+
+        MakeActionTile(ActionsRow1, "Rejoin", "rotate-cw", false, function()
+            local Ok, Err = pcall(function()
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+            end)
+            if not Ok and Library.Notify then
+                Library:Notify("Rejoin failed: " .. tostring(Err))
+            end
+        end)
+
+        MakeActionTile(ActionsRow1, "Hop", "shuffle", false, function()
+            HopServer(false)
+        end)
+
+        MakeActionTile(ActionsRow1, "Lowest", "users", false, function()
+            HopServer(true)
+        end)
+
+        MakeActionTile(ActionsRow2, "Job ID", "copy", true, function()
+            local SetCb = GetClipboard()
+            if SetCb then
+                pcall(SetCb, game.JobId)
+                if Library.Notify then Library:Notify("Copied Job ID to clipboard!") end
+            elseif Library.Notify then
+                Library:Notify("Clipboard not supported.")
+            end
+        end)
+
+        MakeActionTile(ActionsRow2, "Join ID", "log-in", true, function()
+            local Dlg = Window:AddDialog("HomeTab_JoinJobId", {
+                Title = "Join Server by Job ID",
+                Description = "Paste a server Job ID below to teleport directly to that server.",
+                AutoDismiss = false,
+                OutsideClickDismiss = true,
+            })
+            local JobInput = Dlg:AddInput("HomeTab_JobIdInput", {
+                Text = "Job ID",
+                Placeholder = "Paste Job ID here...",
+                ClearTextOnFocus = false,
+            })
+            Dlg:AddFooterButton("Cancel", {
+                Title = "Cancel",
+                Variant = "Ghost",
+                Order = 1,
+                Callback = function(d) d:Dismiss() end,
+            })
+            Dlg:AddFooterButton("Join", {
+                Title = "Join",
+                Variant = "Primary",
+                Order = 2,
+                Callback = function(d)
+                    local TargetId = Trim(JobInput.Value or "")
+                    if TargetId == "" then
+                        if Library.Notify then Library:Notify("Please enter a Job ID.") end
+                        return
+                    end
+                    d:Dismiss()
+                    local Ok, Err = pcall(function()
+                        TeleportService:TeleportToPlaceInstance(game.PlaceId, TargetId, LocalPlayer)
+                    end)
+                    if not Ok and Library.Notify then
+                        Library:Notify("Join failed: " .. tostring(Err))
+                    end
+                end,
+            })
+        end)
+
+        local LinksCard = MakeCard(BottomRow, 2, UDim2.new(0.45, -4, 0, 0), true)
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 12),
+            PaddingLeft = UDim.new(0, 12),
+            PaddingRight = UDim.new(0, 12),
+            PaddingTop = UDim.new(0, 12),
+            Parent = LinksCard,
+        })
+        New("UIListLayout", {
+            Padding = UDim.new(0, 8),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Parent = LinksCard,
+        })
+
+        New("TextLabel", {
+            BackgroundTransparency = 1,
+            LayoutOrder = 1,
+            Size = UDim2.new(1, 0, 0, 14),
+            Text = "LINKS",
+            TextSize = 11,
+            TextTransparency = 0.45,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = LinksCard,
+        })
+
+        local LinksList = New("Frame", {
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            LayoutOrder = 2,
+            Size = UDim2.new(1, 0, 0, 0),
+            Parent = LinksCard,
+        })
+        New("UIListLayout", {
+            Padding = UDim.new(0, 6),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Parent = LinksList,
+        })
+
+        local LinkConnections = {}
+        function Tab:SetLinks(Links: { any })
+            for _, Conn in LinkConnections do
+                Conn:Disconnect()
+            end
+            table.clear(LinkConnections)
+
+            for _, Child in LinksList:GetChildren() do
+                if Child:IsA("GuiObject") then
+                    Child:Destroy()
+                end
+            end
+
+            if typeof(Links) ~= "table" or #Links == 0 then
+                New("TextLabel", {
+                    BackgroundTransparency = 1,
+                    Size = UDim2.new(1, 0, 0, 20),
+                    Text = "No links configured.",
+                    TextSize = 12,
+                    TextTransparency = 0.5,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    Parent = LinksList,
+                })
+                return
+            end
+
+            for Idx, Link in ipairs(Links) do
+                if typeof(Link) ~= "table" then continue end
+                local TitleText = tostring(Link.Title or "Link")
+                local SubText = tostring(Link.Text or Link.Url or "")
+                local CopyValue = tostring(Link.Url or Link.Text or "")
+
+                local RowBtn = New("TextButton", {
+                    BackgroundColor3 = "MainColor",
+                    LayoutOrder = Idx,
+                    Size = UDim2.new(1, 0, 0, 44),
+                    Text = "",
+                    Parent = LinksList,
+                })
+                table.insert(Library.Corners, New("UICorner", {
+                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                    Parent = RowBtn,
+                }))
+                New("UIStroke", {
+                    Color = "OutlineColor",
+                    Parent = RowBtn,
+                })
+
+                local LinkIcon = Library:GetCustomIcon(Link.Icon or "link")
+                if LinkIcon then
+                    Library:CreateIcon(LinkIcon, {
+                        AnchorPoint = Vector2.new(0, 0.5),
+                        ImageColor3 = "FontColor",
+                        ImageTransparency = 0.2,
+                        Position = UDim2.new(0, 10, 0.5, 0),
+                        Size = UDim2.fromOffset(18, 18),
+                        Parent = RowBtn,
+                    })
+                end
+
+                local TextX = LinkIcon and 36 or 12
+                New("TextLabel", {
+                    BackgroundTransparency = 1,
+                    Position = UDim2.fromOffset(TextX, 6),
+                    Size = UDim2.new(1, -(TextX + 34), 0, 16),
+                    Text = "<b>" .. TitleText .. "</b>",
+                    TextSize = 13,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    Parent = RowBtn,
+                })
+                New("TextLabel", {
+                    BackgroundTransparency = 1,
+                    Position = UDim2.fromOffset(TextX, 22),
+                    Size = UDim2.new(1, -(TextX + 34), 0, 15),
+                    Text = SubText,
+                    TextSize = 11,
+                    TextTransparency = 0.45,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    Parent = RowBtn,
+                })
+
+                Library:CreateIcon(Library:GetIcon("copy"), {
+                    AnchorPoint = Vector2.new(1, 0.5),
+                    ImageColor3 = "FontColor",
+                    ImageTransparency = 0.35,
+                    Position = UDim2.new(1, -10, 0.5, 0),
+                    Size = UDim2.fromOffset(15, 15),
+                    Parent = RowBtn,
+                })
+
+                table.insert(LinkConnections, RowBtn.MouseEnter:Connect(function()
+                    PlayTween(RowBtn, Library.TweenInfo, { BackgroundColor3 = Library:GetBetterColor(Library.Scheme.MainColor, 8) })
+                end))
+                table.insert(LinkConnections, RowBtn.MouseLeave:Connect(function()
+                    PlayTween(RowBtn, Library.TweenInfo, { BackgroundColor3 = Library.Scheme.MainColor })
+                end))
+                table.insert(LinkConnections, RowBtn.MouseButton1Click:Connect(function()
+                    local SetCb = GetClipboard()
+                    if SetCb then
+                        pcall(SetCb, CopyValue)
+                        if Library.Notify then Library:Notify("Copied " .. TitleText .. " link!") end
+                    elseif Library.Notify then
+                        Library:Notify("Clipboard not supported.")
+                    end
+                end))
+            end
+        end
+
+        Tab:SetLinks(Info.Links)
+
+        --// Live Telemetry Loop
+        local StartTime = os.clock()
+        local FrameCount = 0
+        local Elapsed = 0
+
+        local function FormatDuration(Seconds: number): string
+            Seconds = math.max(0, math.floor(Seconds))
+            local Hrs = math.floor(Seconds / 3600)
+            local Mins = math.floor((Seconds % 3600) / 60)
+            local Secs = Seconds % 60
+            if Hrs > 0 then
+                return string.format("%dh %02dm %02ds", Hrs, Mins, Secs)
+            end
+            return string.format("%dm %02ds", Mins, Secs)
+        end
+
+        table.insert(Tab.Connections, RunService.RenderStepped:Connect(function(Dt)
+            if Tab.Destroyed or Library.Unloaded then
+                return
+            end
+
+            FrameCount += 1
+            Elapsed += Dt
+            if Elapsed >= 0.5 then
+                local Fps = math.clamp(FrameCount / Elapsed, 1, 999)
+                local Ping = GetPingMs()
+                FrameCount = 0
+                Elapsed = 0
+
+                PushSample(FpsGraph, Fps, 60)
+                PushSample(PingGraph, Ping, 150)
+
+                if Library.ActiveTab == Tab and Library.Toggled then
+                    SessionStatLabel.Text = "<b>" .. FormatDuration(os.clock() - StartTime) .. "</b>"
+                end
+            end
+        end))
+
+        table.insert(Tab.Connections, Players.PlayerAdded:Connect(RefreshGameMeta))
+        table.insert(Tab.Connections, Players.PlayerRemoving:Connect(RefreshGameMeta))
+
+        function Tab:RefreshSides() end
+        function Tab:Resize() end
+        function Tab:UpdateCorners() end
+
+        function Tab:Hover(Hovering)
+            if Library.ActiveTab == Tab then
+                return
+            end
+
+            PlayTween(TabLabel, Library.TweenInfo, {
+                TextTransparency = Hovering and 0.25 or 0.5,
+            })
+            if TabIcon then
+                TweenIcon(TabIcon, { ImageTransparency = Hovering and 0.25 or 0.5 })
+            end
+        end
+
+        function Tab:Show()
+            if Library.ActiveTab == Tab then
+                return
+            end
+
+            if Library.ActiveTab then
+                Library.ActiveTab:Hide()
+            end
+
+            PlayTween(TabButton, Library.TweenInfo, {
+                BackgroundTransparency = 0,
+            })
+            if TabIndicator then
+                PlayTween(TabIndicator, Library.TweenInfo, {
+                    BackgroundTransparency = 0,
+                })
+            end
+            PlayTween(TabLabel, Library.TweenInfo, {
+                TextTransparency = 0,
+            })
+            if TabIcon then
+                TweenIcon(TabIcon, { ImageTransparency = 0 })
+            end
+
+            Library:PlayTabAnimation(Tab, true)
+
+            if Description then
+                Window:ShowTabInfo(Name, Description)
+            else
+                Window:HideTabInfo()
+            end
+
+            Library.ActiveTab = Tab
+            RefreshGameMeta()
+            SessionStatLabel.Text = "<b>" .. FormatDuration(os.clock() - StartTime) .. "</b>"
+        end
+
+        function Tab:Hide()
+            PlayTween(TabButton, Library.TweenInfo, {
+                BackgroundTransparency = 1,
+            })
+            if TabIndicator then
+                PlayTween(TabIndicator, Library.TweenInfo, {
+                    BackgroundTransparency = 1,
+                })
+            end
+            PlayTween(TabLabel, Library.TweenInfo, {
+                TextTransparency = 0.5,
+            })
+            if TabIcon then
+                TweenIcon(TabIcon, { ImageTransparency = 0.5 })
+            end
+
+            Library:PlayTabAnimation(Tab, false)
+            Window:HideTabInfo()
+
+            Library.PreviousTab = Tab
+            Library.ActiveTab = nil
+        end
+
+        function Tab:SetVisible(Visible: boolean)
+            TabButton.Visible = Visible
+            if not Visible and Library.ActiveTab == Tab then
+                Tab:Hide()
+            end
+        end
+
+        function Tab:SetOrder(NewOrder: number)
+            Order = NewOrder
+            TabButton.LayoutOrder = Order
+        end
+
+        function Tab:SetTooltip(Text: string?)
+            Tab.Tooltip = Text
+            if Tab.TooltipTable then
+                Tab.TooltipTable:Destroy()
+                Tab.TooltipTable = nil
+            end
+            if typeof(Text) == "string" then
+                Tab.TooltipTable = Library:AddTooltip(Text, nil, TabButton)
+            end
+        end
+
+        function Tab:Destroy()
+            Tab.Destroyed = true
+
+            for _, Conn in LinkConnections do
+                Conn:Disconnect()
+            end
+            table.clear(LinkConnections)
+
+            for _, Conn in Tab.Connections do
+                Conn:Disconnect()
+            end
+            table.clear(Tab.Connections)
+
+            if Tab.TooltipTable then
+                Tab.TooltipTable:Destroy()
+                Tab.TooltipTable = nil
+            end
+
+            if Library.ActiveTab == Tab then
+                Tab:Hide()
+            end
+
+            if TabContainer then
+                TabContainer:Destroy()
+            end
+
+            if TabButton then
+                for Index, Entry in Library.TabButtons do
+                    if typeof(Entry) == "table" and Entry.Button == TabButton then
+                        table.remove(Library.TabButtons, Index)
+                        break
+                    end
+                end
+                TabButton:Destroy()
+            end
+
+            Toggles.HomeTab_HideName = nil
+            Toggles.HomeTab_HideAvatar = nil
+            Library.Tabs[Name] = nil
+        end
+
+        if typeof(Tooltip) == "string" then
+            Tab.TooltipTable = Library:AddTooltip(Tooltip, nil, TabButton)
+        end
+
+        if not Library.ActiveTab then
+            Tab:Show()
+        end
+
+        table.insert(Tab.Connections, TabButton.MouseEnter:Connect(function()
+            Tab:Hover(true)
+        end))
+        table.insert(Tab.Connections, TabButton.MouseLeave:Connect(function()
+            Tab:Hover(false)
+        end))
+        table.insert(Tab.Connections, TabButton.MouseButton1Click:Connect(Tab.Show))
+
+        Library.Tabs[Name] = Tab
+        return Tab
     end
 
     function Window:AddDialog(Idx, Info)
